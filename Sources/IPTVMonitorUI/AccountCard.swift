@@ -126,10 +126,7 @@ public struct AccountCard: View {
                 kv("Allowed", Text(allowedText))
             }
             GridRow {
-                kv("Trial", Text(i.isTrial ? "Yes" : "No"), color: i.isTrial ? Palette.warn : nil)
                 kv("Latency", Text("\(s.latencyMs) ms"), color: latColor)
-            }
-            GridRow {
                 VStack(alignment: .leading, spacing: 2) {
                     label("Last online")
                     if hasHistory {
@@ -149,7 +146,6 @@ public struct AccountCard: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .gridCellColumns(2)
             }
         }
     }

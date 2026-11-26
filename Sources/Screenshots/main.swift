@@ -165,7 +165,7 @@ struct Dashboard: View {
     }
 }
 
-let dashSize = CGSize(width: 1100, height: 790)
+let dashSize = CGSize(width: 1100, height: 720)
 try render(Dashboard(monitor: monitor, ui: ui), size: dashSize, title: "IPTV Monitor",
            appearance: .aqua, to: outDir.appendingPathComponent("dashboard-light.png"))
 try render(Dashboard(monitor: monitor, ui: ui), size: dashSize, title: "IPTV Monitor",
@@ -175,7 +175,7 @@ try render(Dashboard(monitor: monitor, ui: ui), size: dashSize, title: "IPTV Mon
 let living = monitor.accounts[0]
 try render(AccountCard(account: living, showHistory: true).environment(monitor).environment(ui)
             .frame(width: 360).padding(20).background(Color(red: 0.961, green: 0.965, blue: 0.973)),
-           size: CGSize(width: 400, height: 470), title: nil, appearance: .aqua,
+           size: CGSize(width: 400, height: 410), title: nil, appearance: .aqua,
            to: outDir.appendingPathComponent("card-history.png"))
 
 // Add-account sheet, pre-filled with fictional values.
