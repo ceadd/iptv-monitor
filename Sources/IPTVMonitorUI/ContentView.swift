@@ -6,6 +6,7 @@ public struct ContentView: View {
     public init() {}
     @Environment(Monitor.self) private var monitor
     @Environment(UIState.self) private var ui
+    @Environment(\.openWindow) private var openWindow
 
     public var body: some View {
         @Bindable var ui = ui
@@ -50,6 +51,10 @@ public struct ContentView: View {
                 SettingsLink { Label("Settings", systemImage: "gearshape") }
                     .help("Settings (⌘,)")
             }
+        }
+        .onAppear {
+            let open = openWindow
+            ui.openMainWindow = { open(id: "main") }
         }
         .sheet(item: $ui.form) { target in
             AccountForm(accountID: target.accountID)

@@ -67,10 +67,10 @@ private func ok(_ cons: Int = 0, status: String = "Active") -> CheckOutcome {
         #expect(a.sessions[0].start == t0 + 3 * 3600)
     }
 
-    @Test func activityCappedAt20() {
+    @Test func activityCappedAt10() {
         var a = Account(name: "a", url: "h", username: "u")
         for i in 0..<25 { a.apply(ok(1), now: t0 + Double(i) * 86400, interval: interval) }
-        #expect(a.sessions.count == 20)
+        #expect(a.sessions.count == 10)
         #expect(a.sessions[0].start == t0 + 24 * 86400)
     }
 

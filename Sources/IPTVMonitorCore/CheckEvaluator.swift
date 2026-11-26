@@ -11,7 +11,7 @@ public extension Account {
     static let loginRejectedMessage = "Login rejected — server reachable, but username/password not accepted."
     /// Consecutive failures needed before a card with good data turns into "Problem".
     static let failuresBeforeProblem = 2
-    static let maxSessions = 20
+    static let maxSessions = 10
 
     mutating func apply(_ outcome: CheckOutcome, now: Date, interval: TimeInterval) {
         lastAttemptAt = now

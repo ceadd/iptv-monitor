@@ -17,7 +17,7 @@ app is open, including when the window is minimized or closed. Quit (⌘Q) stops
 
 <p align="center">
   <img src="docs/screenshots/dashboard-dark.png" alt="Dark mode" width="420">
-  <img src="docs/screenshots/card-history.png" alt="Recent activity on a card" width="260">
+  <img src="docs/screenshots/activity.png" alt="Recent activity popover" width="300">
 </p>
 
 <p align="center">

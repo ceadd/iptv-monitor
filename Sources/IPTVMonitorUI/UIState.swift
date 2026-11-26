@@ -5,6 +5,10 @@ import Observation
 @MainActor @Observable
 public final class UIState {
     public var form: FormTarget?
+    /// The account whose recent-activity popover is open, if any.
+    public var activityAccount: UUID?
+    /// Re-opens the main window after it was closed (set by the window itself on first appearance).
+    @ObservationIgnored public var openMainWindow: (() -> Void)?
     public init() {}
 }
 

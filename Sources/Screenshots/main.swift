@@ -36,7 +36,13 @@ func demoAccounts() -> [Account] {
     living.sessions = [ActivitySession(start: now - 95 * 60, end: now - 4 * 60, peak: 1),
                        session(daysAgo: 1.2, hours: 2.5, peak: 2),
                        session(daysAgo: 2.1, hours: 1.5),
-                       session(daysAgo: 4.0, hours: 3)]
+                       session(daysAgo: 3.3, hours: 0.75),
+                       session(daysAgo: 4.0, hours: 3),
+                       session(daysAgo: 5.4, hours: 1.25, peak: 2),
+                       session(daysAgo: 6.2, hours: 2),
+                       session(daysAgo: 8.1, hours: 0.5),
+                       session(daysAgo: 9.3, hours: 4, peak: 2),
+                       session(daysAgo: 11.2, hours: 1)]
 
     var cottage = Account(name: "Cottage", url: "https://streamhost.example", username: "demo2",
                           customizeLink: "https://streamhost.example/account")
@@ -171,12 +177,28 @@ try render(Dashboard(monitor: monitor, ui: ui), size: dashSize, title: "IPTV Mon
 try render(Dashboard(monitor: monitor, ui: ui), size: dashSize, title: "IPTV Monitor",
            appearance: .darkAqua, to: outDir.appendingPathComponent("dashboard-dark.png"))
 
-// Card with recent activity expanded.
+// Recent-activity popover (opened from a card's "Last online").
 let living = monitor.accounts[0]
-try render(AccountCard(account: living, showHistory: true).environment(monitor).environment(ui)
-            .frame(width: 360).padding(20).background(Color(red: 0.961, green: 0.965, blue: 0.973)),
-           size: CGSize(width: 400, height: 410), title: nil, appearance: .aqua,
-           to: outDir.appendingPathComponent("card-history.png"))
+try render(ActivityPopover(account: living, now: now).background(Color(nsColor: .windowBackgroundColor)),
+           size: CGSize(width: 380, height: 400), title: nil, appearance: .aqua,
+           to: outDir.appendingPathComponent("activity.png"))
+
+// Self-check: pressing "Last online" on a card must open the activity popover.
+if CommandLine.arguments.contains("--check-popover") {
+    let host = NSHostingView(rootView: AccountCard(account: living).environment(monitor).environment(ui).frame(width: 360).padding(20))
+    let w = OffscreenWindow(contentRect: CGRect(x: -10_000, y: -10_000, width: 400, height: 420),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+    w.contentView = host
+    w.orderFrontRegardless()
+    RunLoop.main.run(until: Date() + 1)
+    let before = NSApp.windows.count
+    ui.activityAccount = living.id   // what the "Last online" button does
+    RunLoop.main.run(until: Date() + 1)
+    print("windows:", NSApp.windows.map { String(describing: type(of: $0)) + ($0.isVisible ? "(visible)" : "") })
+    let opened = NSApp.windows.contains { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
+    print(opened ? "✓ popover check: activity popover opened" : "✘ popover check: nothing opened (windows \(before) → \(NSApp.windows.count))")
+    exit(opened ? 0 : 1)
+}
 
 // Add-account sheet, pre-filled with fictional values.
 struct FilledForm: View {

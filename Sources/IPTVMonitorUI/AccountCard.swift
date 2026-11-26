@@ -4,24 +4,34 @@ import SwiftUI
 
 public struct AccountCard: View {
     let account: Account
-    public init(account: Account, showHistory: Bool = false) {
-        self.account = account
-        _showHistory = State(initialValue: showHistory)
-    }
+    public init(account: Account) { self.account = account }
     @Environment(Monitor.self) private var monitor
     @Environment(UIState.self) private var ui
-    @State private var showHistory = false
     @State private var confirmRemove = false
+    /// Ticks every 30 s so relative times ("3 min ago") stay current. Kept as plain state rather than a
+    /// TimelineView wrapper, which swallowed updates to other card state (the activity button didn't react).
+    @State private var now = Date()
 
     private var isChecking: Bool { monitor.checking.contains(account.id) }
+    private var showActivity: Binding<Bool> {
+        Binding(get: { ui.activityAccount == account.id },
+                set: { open in
+                    if open { ui.activityAccount = account.id }
+                    else if ui.activityAccount == account.id { ui.activityAccount = nil }
+                })
+    }
 
     public var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { ctx in
-            VStack(alignment: .leading, spacing: 12) {
-                head
-                content(now: ctx.date)
-                Divider().overlay(Palette.footLine)
-                foot
+        VStack(alignment: .leading, spacing: 12) {
+            head
+            content(now: now)
+            Divider().overlay(Palette.footLine)
+            foot
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                now = Date()
             }
         }
         .padding(16)
@@ -99,7 +109,6 @@ public struct AccountCard: View {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(Palette.warn)
             }
-            if showHistory && !account.sessions.isEmpty { history }
         }
     }
 
@@ -130,32 +139,27 @@ public struct AccountCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     label("Last online")
                     if hasHistory {
-                        Button { withAnimation(.snappy) { showHistory.toggle() } } label: {
-                            HStack(spacing: 3) {
+                        Button { showActivity.wrappedValue.toggle() } label: {
+                            HStack(spacing: 4) {
                                 Text(lastText)
-                                Image(systemName: showHistory ? "chevron.down" : "chevron.right").font(.caption2)
+                                Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                                    .rotationEffect(.degrees(showActivity.wrappedValue ? 90 : 0))
                             }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(inUse ? Palette.warn : .primary)
                         .help("Show recent activity")
+                        .popover(isPresented: showActivity, arrowEdge: .bottom) {
+                            ActivityPopover(account: account, now: now)
+                        }
                     } else {
                         Text(lastText).font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(inUse ? Palette.warn : .primary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    private var history: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Divider()
-            label("Recent activity (last \(min(5, account.sessions.count)))")
-            ForEach(Array(account.sessions.prefix(5).enumerated()), id: \.offset) { _, s in
-                Text(Formatting.session(s)).font(.caption).foregroundStyle(Palette.muted)
             }
         }
     }
@@ -205,5 +209,56 @@ public struct AccountCard: View {
 
     private func open(_ link: String) {
         if let u = URL(string: link) { NSWorkspace.shared.open(u) }
+    }
+}
+
+/// Recent activity for one account, shown in a popover from the card's "Last online" value.
+public struct ActivityPopover: View {
+    let account: Account
+    let now: Date
+
+    public init(account: Account, now: Date = Date()) {
+        self.account = account
+        self.now = now
+    }
+
+    private var sessions: [ActivitySession] { Array(account.sessions.prefix(Account.maxSessions)) }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(account.name).font(.headline)
+                Text("Recent activity · last \(sessions.count)")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            }
+            Divider()
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 7) {
+                GridRow {
+                    header("Day"); header("Time"); header("Length"); header("Peak")
+                }
+                ForEach(Array(sessions.enumerated()), id: \.offset) { idx, s in
+                    let live = idx == 0 && (account.lastGood?.info.activeConnections ?? 0) > 0
+                    GridRow {
+                        Text(Formatting.dayMonth(s.start)).fontWeight(.medium)
+                        Text(Formatting.timeRange(s, live: live))
+                            .foregroundStyle(live ? Palette.warn : .primary)
+                        Text(live ? Formatting.duration(from: s.start, to: now) : Formatting.duration(from: s.start, to: s.end))
+                            .foregroundStyle(Palette.muted)
+                        Text(s.peak == 1 ? "1 conn" : "\(s.peak) conns")
+                            .foregroundStyle(s.peak > 1 ? Palette.warn : Palette.muted)
+                    }
+                    .font(.system(size: 12).monospacedDigit())
+                }
+            }
+            Text("A session is recorded whenever a check sees the account in use. Times are approximate — they depend on your check interval.")
+                .font(.caption2).foregroundStyle(Palette.dim)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(width: 380)
+    }
+
+    private func header(_ s: String) -> some View {
+        Text(s.uppercased()).font(.system(size: 10)).tracking(0.4).foregroundStyle(Palette.muted)
     }
 }
