@@ -1,0 +1,138 @@
+import Foundation
+import Testing
+@testable import IPTVMonitorCore
+
+actor FakeChecker: AccountChecker {
+    private(set) var calls: [String] = []
+    var outcome: CheckOutcome = .info(AccountInfo(status: "Active", activeConnections: 0, maxConnections: 1), latencyMs: 100)
+    private var holding = false
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func hold() { holding = true }
+    func release() { holding = false; waiter?.resume(); waiter = nil }
+    func setOutcome(_ o: CheckOutcome) { outcome = o }
+
+    func check(url: String, username: String, password: String) async -> CheckOutcome {
+        calls.append(username)
+        if holding { await withCheckedContinuation { waiter = $0 } }
+        return outcome
+    }
+}
+
+@MainActor
+private func makeMonitor(_ checker: FakeChecker, now: Date = Date(timeIntervalSince1970: 1_800_000_000))
+    -> (Monitor, AccountStore, InMemorySecretStore) {
+    let store = AccountStore(directory: tempDir())
+    let secrets = InMemorySecretStore()
+    let defaults = UserDefaults(suiteName: UUID().uuidString)!
+    let m = Monitor(store: store, secrets: secrets, checker: checker, defaults: defaults, gap: .zero, now: { now })
+    return (m, store, secrets)
+}
+
+@MainActor
+private func waitUntil(_ cond: () async -> Bool) async {
+    for _ in 0..<500 { if await cond() { return }; try? await Task.sleep(for: .milliseconds(2)) }
+    Issue.record("timed out waiting")
+}
+
+@MainActor @Suite struct MonitorTests {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func addSavesAccountAndSecret() throws {
+        let (m, store, secrets) = makeMonitor(FakeChecker())
+        let id = try m.add(name: "  ", url: "http://host.tv:8080", username: "u", password: "p", customizeLink: nil)
+        #expect(m.accounts.first?.name == "host.tv:8080")
+        #expect(store.load().map(\.id) == [id])
+        #expect(secrets.password(for: id) == "p")
+    }
+
+    @Test func refreshAllChecksEachInOrderAndSchedules() async throws {
+        let c = FakeChecker()
+        let (m, _, _) = makeMonitor(c, now: now)
+        _ = try m.add(name: "a", url: "h1", username: "u1", password: "p", customizeLink: nil)
+        _ = try m.add(name: "b", url: "h2", username: "u2", password: "p", customizeLink: nil)
+        await m.refreshAll()
+        #expect(await c.calls == ["u1", "u2"])
+        #expect(m.nextRunAt == now + 30 * 60)
+        #expect(m.accounts.allSatisfy { $0.lastGood != nil })
+    }
+
+    @Test func isDue() async throws {
+        let (m, _, _) = makeMonitor(FakeChecker(), now: now)
+        #expect(!m.isDue(at: now))
+        _ = try m.add(name: "a", url: "h1", username: "u1", password: "p", customizeLink: nil)
+        await m.refreshAll()
+        #expect(!m.isDue(at: now + 29 * 60))
+        #expect(m.isDue(at: now + 30 * 60))
+    }
+
+    @Test func intervalClamped() {
+        let (m, _, _) = makeMonitor(FakeChecker())
+        #expect(m.intervalMinutes == 30)
+        m.intervalMinutes = 2
+        #expect(m.intervalMinutes == 5)
+        m.intervalMinutes = 5000
+        #expect(m.intervalMinutes == 1440)
+    }
+
+    @Test func noDuplicateConcurrentCheck() async throws {
+        let c = FakeChecker()
+        let (m, _, _) = makeMonitor(c)
+        let id = try m.add(name: "a", url: "h1", username: "u1", password: "p", customizeLink: nil)
+        await c.hold()
+        let t = Task { await m.refresh(id) }
+        await waitUntil { await c.calls.count == 1 }
+        #expect(m.checking.contains(id))
+        await m.refresh(id)
+        #expect(await c.calls.count == 1)
+        await c.release()
+        await t.value
+        #expect(!m.checking.contains(id))
+    }
+
+    @Test func removeDuringCheckDoesNotResurrect() async throws {
+        let c = FakeChecker()
+        let (m, store, secrets) = makeMonitor(c)
+        let id = try m.add(name: "a", url: "h1", username: "u1", password: "p", customizeLink: nil)
+        await c.hold()
+        let t = Task { await m.refresh(id) }
+        await waitUntil { await c.calls.count == 1 }
+        m.remove(id)
+        await c.release()
+        await t.value
+        #expect(m.accounts.isEmpty)
+        #expect(store.load().isEmpty)
+        #expect(secrets.password(for: id) == nil)
+    }
+
+    @Test func editDuringCheckDiscardsResult() async throws {
+        let c = FakeChecker()
+        let (m, _, _) = makeMonitor(c)
+        let id = try m.add(name: "a", url: "h1", username: "u1", password: "p", customizeLink: nil)
+        await c.hold()
+        let t = Task { await m.refresh(id) }
+        await waitUntil { await c.calls.count == 1 }
+        try m.update(id, name: "a", url: "h2", username: "u1", password: "p", customizeLink: nil)
+        await c.release()
+        await t.value
+        #expect(m.accounts.first?.lastGood == nil)
+        #expect(m.accounts.first?.url == "h2")
+    }
+
+    @Test func missingPasswordIsProblem() async throws {
+        let (m, _, secrets) = makeMonitor(FakeChecker())
+        let id = try m.add(name: "a", url: "h1", username: "u1", password: "p", customizeLink: nil)
+        secrets.deletePassword(for: id)
+        await m.refresh(id)
+        #expect(m.accounts.first?.displayState == .problem(CheckError.missingPassword.message))
+    }
+
+    @Test func attentionCount() async throws {
+        let c = FakeChecker()
+        let (m, _, _) = makeMonitor(c)
+        _ = try m.add(name: "a", url: "h1", username: "u1", password: "p", customizeLink: nil)
+        await c.setOutcome(.loginRejected)
+        await m.refreshAll()
+        #expect(m.attentionCount == 1)
+    }
+}
