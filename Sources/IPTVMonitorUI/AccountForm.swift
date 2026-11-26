@@ -12,6 +12,7 @@ public struct AccountForm: View {
     @State private var username = ""
     @State private var password = ""
     @State private var link = ""
+    @State private var agent = ""
     @State private var error: String?
     @State private var loaded = false
 
@@ -26,6 +27,10 @@ public struct AccountForm: View {
                 SecureField("Password", text: $password)
                     .textContentType(.password)
                 TextField("Customize link", text: $link, prompt: Text("Optional — only if your provider gives one"))
+                TextField("User-agent", text: $agent, prompt: Text("Default: \(monitor.userAgent)"))
+                    .autocorrectionDisabled()
+                Text("Only needed if this provider requires a specific player.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             .formStyle(.columns)
 
@@ -39,7 +44,7 @@ public struct AccountForm: View {
             }
         }
         .padding(20)
-        .frame(width: 480)
+        .frame(width: 520)
         .onAppear(perform: load)
     }
 
@@ -52,6 +57,7 @@ public struct AccountForm: View {
         username = a.username
         password = monitor.password(for: id) ?? ""
         link = a.customizeLink ?? ""
+        agent = a.userAgent ?? ""
     }
 
     private func save() {
@@ -74,10 +80,10 @@ public struct AccountForm: View {
         do {
             let id: UUID
             if let existing = accountID {
-                try monitor.update(existing, name: name, url: u, username: user, password: password, customizeLink: normalized)
+                try monitor.update(existing, name: name, url: u, username: user, password: password, customizeLink: normalized, userAgent: agent)
                 id = existing
             } else {
-                id = try monitor.add(name: name, url: u, username: user, password: password, customizeLink: normalized)
+                id = try monitor.add(name: name, url: u, username: user, password: password, customizeLink: normalized, userAgent: agent)
             }
             dismiss()
             Task { await monitor.refresh(id) }

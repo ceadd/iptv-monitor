@@ -28,6 +28,13 @@ private func info(_ r: ParsedLogin) -> AccountInfo? { if case .info(let i) = r {
         #expect(try #require(info(r)).expiresAt == nil)
     }
 
+    @Test func createdAt() throws {
+        let r = try XtreamParser.parse(d(#"{"user_info":{"auth":1,"status":"Active","created_at":"1700000000"}}"#))
+        #expect(try #require(info(r)).createdAt == Date(timeIntervalSince1970: 1_700_000_000))
+        let r2 = try XtreamParser.parse(d(#"{"user_info":{"auth":1,"status":"Active","created_at":null}}"#))
+        #expect(try #require(info(r2)).createdAt == nil)
+    }
+
     @Test func trialTrue() throws {
         let r = try XtreamParser.parse(d(#"{"user_info":{"auth":1,"status":"Active","is_trial":"1"}}"#))
         #expect(try #require(info(r)).isTrial)

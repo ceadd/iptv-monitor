@@ -7,7 +7,13 @@ public enum CheckOutcome: Equatable, Sendable {
 }
 
 public protocol AccountChecker: Sendable {
-    func check(url: String, username: String, password: String) async -> CheckOutcome
+    func check(url: String, username: String, password: String, userAgent: String) async -> CheckOutcome
+}
+
+public extension AccountChecker {
+    func check(url: String, username: String, password: String) async -> CheckOutcome {
+        await check(url: url, username: username, password: password, userAgent: AppInfo.userAgent)
+    }
 }
 
 /// Accepts self-signed / expired certificates — common on IPTV panels, and what player apps do too.
@@ -47,7 +53,7 @@ public final class XtreamClient: AccountChecker {
         case retryable(CheckError)
     }
 
-    public func check(url: String, username: String, password: String) async -> CheckOutcome {
+    public func check(url: String, username: String, password: String, userAgent: String) async -> CheckOutcome {
         let bases = URLBuilder.candidateBases(url)
         guard !bases.isEmpty else { return .failure(.invalidURL) }
 
@@ -62,7 +68,7 @@ public final class XtreamClient: AccountChecker {
                     try? await Task.sleep(for: retryDelays[attemptIndex - 1])
                     if Task.isCancelled { return .failure(lastError) }
                 }
-                switch await attempt(loginURL) {
+                switch await attempt(loginURL, userAgent: userAgent) {
                 case .done(let outcome):
                     return outcome
                 case .retryable(let err):
@@ -75,10 +81,10 @@ public final class XtreamClient: AccountChecker {
         return .failure(lastError)
     }
 
-    private func attempt(_ url: URL) async -> Attempt {
+    private func attempt(_ url: URL, userAgent: String) async -> Attempt {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
-        req.setValue(AppInfo.userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue(userAgent.isEmpty ? AppInfo.userAgent : userAgent, forHTTPHeaderField: "User-Agent")
         req.setValue("*/*", forHTTPHeaderField: "Accept")
         req.setValue("close", forHTTPHeaderField: "Connection")
 

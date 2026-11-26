@@ -18,9 +18,10 @@ let now = Date()
 let day: TimeInterval = 86_400
 
 func snap(_ status: String, expiresIn days: Double?, cons: Int, max: Int, ms: Int, trial: Bool = false,
-          checkedMinutesAgo: Double = 4) -> Snapshot {
+          createdDaysAgo: Double = 153, checkedMinutesAgo: Double = 4) -> Snapshot {
     Snapshot(info: AccountInfo(status: status, expiresAt: days.map { now + $0 * day },
-                               activeConnections: cons, maxConnections: max, isTrial: trial),
+                               activeConnections: cons, maxConnections: max, isTrial: trial,
+                               createdAt: now - createdDaysAgo * day),
              latencyMs: ms, checkedAt: now - checkedMinutesAgo * 60)
 }
 
@@ -39,21 +40,22 @@ func demoAccounts() -> [Account] {
 
     var cottage = Account(name: "Cottage", url: "https://streamhost.example", username: "demo2",
                           customizeLink: "https://streamhost.example/account")
-    cottage.lastGood = snap("Active", expiresIn: 9.5, cons: 0, max: 1, ms: 1340)
+    cottage.lastGood = snap("Active", expiresIn: 9.5, cons: 0, max: 1, ms: 1340, createdDaysAgo: 355)
+    cottage.userAgent = "DemoPlayer/2.1"
     cottage.sessions = [session(daysAgo: 3, hours: 2)]
 
     var office = Account(name: "Office Backup", url: "203.0.113.24:2095", username: "demo3")
-    office.lastGood = snap("Expired", expiresIn: -12, cons: 0, max: 1, ms: 688)
+    office.lastGood = snap("Expired", expiresIn: -12, cons: 0, max: 1, ms: 688, createdDaysAgo: 377)
     office.sessions = [session(daysAgo: 19, hours: 1)]
 
     var bedroom = Account(name: "Bedroom", url: "http://panel.example.org", username: "demo4")
-    bedroom.lastGood = snap("Active", expiresIn: nil, cons: 0, max: 3, ms: 655, checkedMinutesAgo: 34)
+    bedroom.lastGood = snap("Active", expiresIn: nil, cons: 0, max: 3, ms: 655, createdDaysAgo: 61, checkedMinutesAgo: 34)
     bedroom.failureStreak = 1
     bedroom.lastError = CheckError.timeout.message
     bedroom.sessions = [session(daysAgo: 0.3, hours: 1.2)]
 
     var trial = Account(name: "Trial Line", url: "http://trial.provider-two.example", username: "demo5")
-    trial.lastGood = snap("Active", expiresIn: 2.4, cons: 0, max: 1, ms: 289, trial: true)
+    trial.lastGood = snap("Active", expiresIn: 2.4, cons: 0, max: 1, ms: 289, trial: true, createdDaysAgo: 0.6)
 
     var old = Account(name: "Old Service", url: "http://iptv.example.net", username: "demo6")
     old.failureStreak = 2
@@ -66,7 +68,7 @@ func demoAccounts() -> [Account] {
 
 /// Never actually called (demo data is fresh), but Monitor needs a checker.
 struct OfflineChecker: AccountChecker {
-    func check(url: String, username: String, password: String) async -> CheckOutcome { .failure(.timeout) }
+    func check(url: String, username: String, password: String, userAgent: String) async -> CheckOutcome { .failure(.timeout) }
 }
 
 // MARK: Rendering
@@ -163,7 +165,7 @@ struct Dashboard: View {
     }
 }
 
-let dashSize = CGSize(width: 1100, height: 650)
+let dashSize = CGSize(width: 1100, height: 790)
 try render(Dashboard(monitor: monitor, ui: ui), size: dashSize, title: "IPTV Monitor",
            appearance: .aqua, to: outDir.appendingPathComponent("dashboard-light.png"))
 try render(Dashboard(monitor: monitor, ui: ui), size: dashSize, title: "IPTV Monitor",
@@ -173,7 +175,7 @@ try render(Dashboard(monitor: monitor, ui: ui), size: dashSize, title: "IPTV Mon
 let living = monitor.accounts[0]
 try render(AccountCard(account: living, showHistory: true).environment(monitor).environment(ui)
             .frame(width: 360).padding(20).background(Color(red: 0.961, green: 0.965, blue: 0.973)),
-           size: CGSize(width: 400, height: 372), title: nil, appearance: .aqua,
+           size: CGSize(width: 400, height: 470), title: nil, appearance: .aqua,
            to: outDir.appendingPathComponent("card-history.png"))
 
 // Add-account sheet, pre-filled with fictional values.
@@ -184,10 +186,10 @@ struct FilledForm: View {
             .background(Color(nsColor: .windowBackgroundColor))
     }
 }
-try render(FilledForm(monitor: monitor), size: CGSize(width: 480, height: 300), title: nil,
+try render(FilledForm(monitor: monitor), size: CGSize(width: 520, height: 370), title: nil,
            appearance: .aqua, to: outDir.appendingPathComponent("edit-account.png"))
 
-try render(SettingsView().environment(monitor), size: CGSize(width: 460, height: 400), title: "Settings",
+try render(SettingsView().environment(monitor), size: CGSize(width: 500, height: 520), title: "Settings",
            appearance: .aqua, to: outDir.appendingPathComponent("settings.png"))
 
 try? FileManager.default.removeItem(at: scratch)

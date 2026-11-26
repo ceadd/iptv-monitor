@@ -93,6 +93,7 @@ public enum XtreamParser {
             expiresAt: expires,
             activeConnections: ui["active_cons"]?.intValue,
             maxConnections: ui["max_connections"]?.intValue,
-            isTrial: ui["is_trial"]?.boolValue ?? false))
+            isTrial: ui["is_trial"]?.boolValue ?? false,
+            createdAt: (ui["created_at"]?.intValue).flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil }))
     }
 }

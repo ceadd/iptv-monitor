@@ -50,6 +50,10 @@ public struct AccountCard: View {
                 Text(account.name).font(.system(size: 15, weight: .semibold))
                 Text(URLBuilder.displayHost(account.url)).font(.caption).foregroundStyle(Palette.muted)
                     .textSelection(.enabled)
+                if let ua = account.userAgent {
+                    Text("User-agent: \(ua)").font(.caption2).foregroundStyle(Palette.dim)
+                        .lineLimit(1).truncationMode(.middle).help(ua)
+                }
             }
             Spacer(minLength: 8)
             badge
@@ -103,8 +107,10 @@ public struct AccountCard: View {
         let i = s.info
         let dl = Formatting.daysLeft(i.expiresAt, now: now)
         let expColor: Color? = dl == nil ? Palette.good : dl! < 0 ? Palette.bad : dl! <= 14 ? Palette.warn : nil
-        let inUse = (i.activeConnections ?? 0) > 0
-        let cons = "\(i.activeConnections.map(String.init) ?? "?") / \(i.maxConnections.map(String.init) ?? "?")"
+        let active = i.activeConnections
+        let inUse = (active ?? 0) > 0
+        let consText = active.map { $0 > 0 ? "\($0) in use" : "0 · free" } ?? "?"
+        let allowedText = i.maxConnections.map { $0 == 1 ? "1 connection" : "\($0) connections" } ?? "—"
         let latColor = s.latencyMs < 800 ? Palette.good : s.latencyMs < 2500 ? Palette.warn : Palette.bad
         let lastText = inUse ? "In use now"
             : account.sessions.first.map { Formatting.relative($0.end, now: now) } ?? "None recorded"
@@ -113,10 +119,17 @@ public struct AccountCard: View {
         return Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 10) {
             GridRow {
                 kv("Expires", Text(Formatting.expiryText(i.expiresAt, now: now)), color: expColor)
-                kv("Connections", Text(cons + (inUse ? " · in use" : " · free")), color: inUse ? Palette.warn : Palette.good)
+                kv("Created", Text(i.createdAt.map(Formatting.date) ?? "—"))
             }
             GridRow {
+                kv("Connections", Text(consText), color: inUse ? Palette.warn : Palette.good)
+                kv("Allowed", Text(allowedText))
+            }
+            GridRow {
+                kv("Trial", Text(i.isTrial ? "Yes" : "No"), color: i.isTrial ? Palette.warn : nil)
                 kv("Latency", Text("\(s.latencyMs) ms"), color: latColor)
+            }
+            GridRow {
                 VStack(alignment: .leading, spacing: 2) {
                     label("Last online")
                     if hasHistory {
@@ -136,6 +149,7 @@ public struct AccountCard: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .gridCellColumns(2)
             }
         }
     }

@@ -4,6 +4,7 @@ import Testing
 
 actor FakeChecker: AccountChecker {
     private(set) var calls: [String] = []
+    private(set) var agents: [String] = []
     var outcome: CheckOutcome = .info(AccountInfo(status: "Active", activeConnections: 0, maxConnections: 1), latencyMs: 100)
     private var holding = false
     private var waiter: CheckedContinuation<Void, Never>?
@@ -12,8 +13,9 @@ actor FakeChecker: AccountChecker {
     func release() { holding = false; waiter?.resume(); waiter = nil }
     func setOutcome(_ o: CheckOutcome) { outcome = o }
 
-    func check(url: String, username: String, password: String) async -> CheckOutcome {
+    func check(url: String, username: String, password: String, userAgent: String) async -> CheckOutcome {
         calls.append(username)
+        agents.append(userAgent)
         if holding { await withCheckedContinuation { waiter = $0 } }
         return outcome
     }
@@ -125,6 +127,26 @@ private func waitUntil(_ cond: () async -> Bool) async {
         secrets.deletePassword(for: id)
         await m.refresh(id)
         #expect(m.accounts.first?.displayState == .problem(CheckError.missingPassword.message))
+    }
+
+    @Test func userAgentGlobalAndPerAccount() async throws {
+        let c = FakeChecker()
+        let (m, store, _) = makeMonitor(c)
+        #expect(m.userAgent == "VLC/3.0.21 LibVLC/3.0.21")
+        _ = try m.add(name: "a", url: "h1", username: "u1", password: "p", customizeLink: nil)
+        let b = try m.add(name: "b", url: "h2", username: "u2", password: "p", customizeLink: nil, userAgent: "  MyPlayer/1.0 ")
+        await m.refreshAll()
+        #expect(await c.agents == ["VLC/3.0.21 LibVLC/3.0.21", "MyPlayer/1.0"])
+        #expect(store.load().first { $0.id == b }?.userAgent == "MyPlayer/1.0")
+
+        m.userAgent = "Custom/2"
+        try m.update(b, name: "b", url: "h2", username: "u2", password: "p", customizeLink: nil, userAgent: "")
+        await m.refreshAll()
+        #expect(await c.agents.suffix(2) == ["Custom/2", "Custom/2"])
+        #expect(m.accounts.first { $0.id == b }?.userAgent == nil)
+
+        m.userAgent = "   "
+        #expect(m.userAgent == "VLC/3.0.21 LibVLC/3.0.21")
     }
 
     @Test func attentionCount() async throws {
