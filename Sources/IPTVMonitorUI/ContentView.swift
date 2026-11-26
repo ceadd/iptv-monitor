@@ -47,6 +47,8 @@ public struct ContentView: View {
                 }
                 .help("Check every account now (⌘R)")
                 .disabled(monitor.isRefreshingAll || monitor.accounts.isEmpty)
+                SettingsLink { Label("Settings", systemImage: "gearshape") }
+                    .help("Settings (⌘,)")
             }
         }
         .sheet(item: $ui.form) { target in
@@ -89,7 +91,7 @@ public struct ContentView: View {
         if monitor.isRefreshingAll { return "checking…" }
         guard let next = monitor.nextRunAt else { return "manual any time" }
         let m = max(0, Int((next.timeIntervalSince(now) / 60).rounded()))
-        return "next in ~\(m) min · manual any time"
+        return "next in ~\(m) min (at \(Formatting.time(next))) · manual any time"
     }
 
     private var emptyState: some View {

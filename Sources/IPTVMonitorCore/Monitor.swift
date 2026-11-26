@@ -6,6 +6,7 @@ import Observation
 public final class Monitor {
     public static let intervalKey = "intervalMinutes"
     public static let intervalRange = 5...1440
+    public static let userAgentKey = "userAgent"
 
     public private(set) var accounts: [Account] = []
     public private(set) var checking: Set<UUID> = []
@@ -24,10 +25,22 @@ public final class Monitor {
         }
     }
 
+    /// App-wide user-agent sent with every check (unless an account overrides it). Blank resets to VLC.
+    public var userAgent: String {
+        get { storedUserAgent }
+        set {
+            let v = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            storedUserAgent = v.isEmpty ? AppInfo.userAgent : v
+            if v.isEmpty || v == AppInfo.userAgent { defaults.removeObject(forKey: Self.userAgentKey) }
+            else { defaults.set(v, forKey: Self.userAgentKey) }
+        }
+    }
+
     public var intervalSeconds: TimeInterval { TimeInterval(intervalMinutes * 60) }
     public var attentionCount: Int { accounts.filter(\.needsAttention).count }
 
     private var storedInterval: Int
+    private var storedUserAgent: String
     @ObservationIgnored private let store: AccountStore
     @ObservationIgnored private let secrets: SecretStore
     @ObservationIgnored private let checker: AccountChecker
@@ -45,6 +58,8 @@ public final class Monitor {
         self.defaults = defaults
         self.gap = gap
         self.now = now
+        let ua = defaults.string(forKey: Self.userAgentKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.storedUserAgent = ua.isEmpty ? AppInfo.userAgent : ua
         let saved = defaults.integer(forKey: Self.intervalKey)
         self.storedInterval = saved == 0 ? 30
             : min(Self.intervalRange.upperBound, max(Self.intervalRange.lowerBound, saved))
@@ -108,7 +123,8 @@ public final class Monitor {
         }
         checking.insert(id)
         let (url, user) = (acct.url, acct.username)
-        let outcome = await checker.check(url: url, username: user, password: password)
+        let agent = acct.userAgent ?? userAgent
+        let outcome = await checker.check(url: url, username: user, password: password, userAgent: agent)
         checking.remove(id)
         // Discard results for accounts that were removed or edited while the check ran.
         guard let current = accounts.first(where: { $0.id == id }),
@@ -120,9 +136,11 @@ public final class Monitor {
     // MARK: Editing
 
     @discardableResult
-    public func add(name: String, url: String, username: String, password: String, customizeLink: String?) throws -> UUID {
+    public func add(name: String, url: String, username: String, password: String, customizeLink: String?,
+                    userAgent: String? = nil) throws -> UUID {
         let a = Account(name: Self.displayName(name, url: url), url: url.trimmingCharacters(in: .whitespacesAndNewlines),
-                        username: username.trimmingCharacters(in: .whitespacesAndNewlines), customizeLink: customizeLink)
+                        username: username.trimmingCharacters(in: .whitespacesAndNewlines), customizeLink: customizeLink,
+                        userAgent: Self.cleanAgent(userAgent))
         try secrets.setPassword(password, for: a.id)
         accounts.append(a)
         if nextRunAt == nil { nextRunAt = now().addingTimeInterval(intervalSeconds) }
@@ -130,7 +148,8 @@ public final class Monitor {
         return a.id
     }
 
-    public func update(_ id: UUID, name: String, url: String, username: String, password: String, customizeLink: String?) throws {
+    public func update(_ id: UUID, name: String, url: String, username: String, password: String, customizeLink: String?,
+                       userAgent: String? = nil) throws {
         guard let a = accounts.first(where: { $0.id == id }) else { return }
         let url = url.trimmingCharacters(in: .whitespacesAndNewlines)
         let username = username.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -141,6 +160,7 @@ public final class Monitor {
             $0.url = url
             $0.username = username
             $0.customizeLink = customizeLink
+            $0.userAgent = Self.cleanAgent(userAgent)
             if credsChanged { $0.resetResults() }
         }
     }
@@ -155,6 +175,11 @@ public final class Monitor {
     public func password(for id: UUID) -> String? { secrets.password(for: id) }
 
     // MARK: Helpers
+
+    private static func cleanAgent(_ ua: String?) -> String? {
+        let v = ua?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return v.isEmpty ? nil : v
+    }
 
     private static func displayName(_ name: String, url: String) -> String {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)

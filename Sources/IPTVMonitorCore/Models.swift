@@ -8,9 +8,11 @@ public struct AccountInfo: Codable, Equatable, Sendable {
     public var activeConnections: Int?
     public var maxConnections: Int?
     public var isTrial: Bool
+    public var createdAt: Date?
 
     public init(status: String, expiresAt: Date? = nil, activeConnections: Int? = nil,
-                maxConnections: Int? = nil, isTrial: Bool = false) {
+                maxConnections: Int? = nil, isTrial: Bool = false, createdAt: Date? = nil) {
+        self.createdAt = createdAt
         self.status = status
         self.expiresAt = expiresAt
         self.activeConnections = activeConnections
@@ -52,6 +54,8 @@ public struct Account: Codable, Identifiable, Equatable, Sendable {
     public var url: String
     public var username: String
     public var customizeLink: String?
+    /// Overrides the app-wide user-agent for this account. nil = use the app-wide one.
+    public var userAgent: String?
     public var lastGood: Snapshot?
     public var lastAttemptAt: Date?
     public var lastError: String?
@@ -60,7 +64,7 @@ public struct Account: Codable, Identifiable, Equatable, Sendable {
     public var sessions: [ActivitySession]
 
     public init(id: UUID = UUID(), name: String, url: String, username: String,
-                customizeLink: String? = nil, lastGood: Snapshot? = nil, lastAttemptAt: Date? = nil,
+                customizeLink: String? = nil, userAgent: String? = nil, lastGood: Snapshot? = nil, lastAttemptAt: Date? = nil,
                 lastError: String? = nil, loginRejected: Bool = false, failureStreak: Int = 0,
                 sessions: [ActivitySession] = []) {
         self.id = id
@@ -68,6 +72,7 @@ public struct Account: Codable, Identifiable, Equatable, Sendable {
         self.url = url
         self.username = username
         self.customizeLink = customizeLink
+        self.userAgent = userAgent
         self.lastGood = lastGood
         self.lastAttemptAt = lastAttemptAt
         self.lastError = lastError

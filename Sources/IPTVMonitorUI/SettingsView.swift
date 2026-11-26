@@ -6,6 +6,12 @@ public struct SettingsView: View {
     public init() {}
     @Environment(Monitor.self) private var monitor
     @AppStorage(Appearance.key) private var appearance = "system"
+    @State private var agentDraft = ""
+
+    private func commitAgent() {
+        monitor.userAgent = agentDraft
+        agentDraft = monitor.userAgent
+    }
 
     public var body: some View {
         @Bindable var monitor = monitor
@@ -22,6 +28,25 @@ public struct SettingsView: View {
                 }
                 Text("Checks keep running while the app is open — even when the window is minimized or closed. Quit (⌘Q) to stop.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                LabeledContent("User-agent") {
+                    TextField("", text: $agentDraft, prompt: Text(AppInfo.userAgent))
+                        .labelsHidden()
+                        .font(.system(.body, design: .monospaced))
+                        .onSubmit(commitAgent)
+                        .onChange(of: agentDraft) { _, v in
+                            if !v.trimmingCharacters(in: .whitespaces).isEmpty { monitor.userAgent = v }
+                        }
+                }
+                HStack(alignment: .top) {
+                    Text("Sent with every check so providers see a normal player. Leave blank for the default (VLC). You can also set one per account in Edit.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Reset to VLC") { agentDraft = AppInfo.userAgent; commitAgent() }
+                        .controlSize(.small)
+                        .disabled(monitor.userAgent == AppInfo.userAgent)
+                }
             }
             Section {
                 Picker("Appearance", selection: $appearance) {
@@ -43,7 +68,9 @@ public struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 460)
+        .onAppear { agentDraft = monitor.userAgent }
+        .onDisappear(perform: commitAgent)
+        .frame(width: 500)
         .fixedSize()
     }
 }

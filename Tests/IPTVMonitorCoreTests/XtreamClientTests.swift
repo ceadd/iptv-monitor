@@ -52,6 +52,12 @@ private func isInfo(_ o: CheckOutcome) -> Bool { if case .info = o { return true
         #expect(req.url?.absoluteString == "http://h.tv/player_api.php?username=u&password=p")
     }
 
+    @Test func customUserAgent() async throws {
+        StubURLProtocol.reset([.response(200, okBody)])
+        _ = await makeClient().check(url: "http://h.tv", username: "u", password: "p", userAgent: "IPTVSmartersPro")
+        #expect(StubURLProtocol.requests.first?.value(forHTTPHeaderField: "User-Agent") == "IPTVSmartersPro")
+    }
+
     @Test func success() async {
         StubURLProtocol.reset([.response(200, okBody)])
         let o = await makeClient().check(url: "http://h.tv", username: "u", password: "p")
