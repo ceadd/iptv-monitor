@@ -145,7 +145,7 @@ func framed(_ rep: NSBitmapImageRep, scale: CGFloat) -> Data {
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)  // no Dock icon
 
-let outDir = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "docs/screenshots", isDirectory: true)
+let outDir = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first { !$0.hasPrefix("-") } ?? "docs/screenshots", isDirectory: true)
 try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
 // Throwaway data folder + in-memory secrets: the real app's data is never touched.
