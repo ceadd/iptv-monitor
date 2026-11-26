@@ -26,6 +26,21 @@ enum Formatting {
         return days == 1 ? "1 day ago" : "\(days) days ago"
     }
 
+    static func timeRange(_ s: ActivitySession, live: Bool) -> String {
+        if live { return "\(time(s.start)) – now" }
+        if s.end.timeIntervalSince(s.start) < 60 { return time(s.start) }
+        let sameDay = Calendar.current.isDate(s.start, inSameDayAs: s.end)
+        return "\(time(s.start)) – " + (sameDay ? time(s.end) : "\(dayMonth(s.end)) \(time(s.end))")
+    }
+
+    static func duration(from a: Date, to b: Date) -> String {
+        let mins = max(0, Int(b.timeIntervalSince(a) / 60))
+        if mins < 1 { return "brief" }
+        if mins < 60 { return "\(mins)m" }
+        let h = mins / 60, m = mins % 60
+        return m == 0 ? "\(h)h" : "\(h)h \(m)m"
+    }
+
     static func session(_ s: ActivitySession) -> String {
         let day = dayMonth(s.start)
         if s.end.timeIntervalSince(s.start) < 60 { return "\(day), \(time(s.start))" }
