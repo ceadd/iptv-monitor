@@ -5,8 +5,29 @@ import SwiftUI
 public struct SettingsView: View {
     public init() {}
     @Environment(Monitor.self) private var monitor
+    @Environment(Updater.self) private var updater
     @AppStorage(Appearance.key) private var appearance = "system"
     @State private var agentDraft = ""
+
+    @ViewBuilder private var updateStatus: some View {
+        switch updater.state {
+        case .upToDate:
+            Label("You're up to date.", systemImage: "checkmark.circle.fill")
+                .font(.caption).foregroundStyle(Palette.good)
+        case .available(let r), .downloading(let r), .installing(let r):
+            HStack {
+                Label("Version \(r.version) is available.", systemImage: "arrow.down.circle.fill")
+                    .font(.caption).foregroundStyle(Palette.accent)
+                Spacer()
+                Button("Update…") { updater.showPrompt = true }.controlSize(.small)
+            }
+        case .failed(let msg):
+            Text(msg).font(.caption).foregroundStyle(Palette.bad)
+        default:
+            Text("Updates come from the GitHub releases page and install in place.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
 
     private func commitAgent() {
         monitor.userAgent = agentDraft
@@ -56,6 +77,19 @@ public struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: appearance) { _, v in Appearance.apply(v) }
+            }
+            Section {
+                LabeledContent("Version") {
+                    HStack(spacing: 8) {
+                        Text(AppInfo.version).monospacedDigit()
+                        Button(updater.state == .checking ? "Checking…" : "Check Now") {
+                            Task { await updater.check(userInitiated: true) }
+                        }
+                        .disabled(updater.isBusy)
+                    }
+                }
+                Toggle("Check for updates automatically", isOn: Binding(get: { updater.autoCheck }, set: { updater.autoCheck = $0 }))
+                updateStatus
             }
             Section {
                 LabeledContent("Data folder") {

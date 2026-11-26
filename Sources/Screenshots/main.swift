@@ -162,12 +162,13 @@ defaults.set(30, forKey: Monitor.intervalKey)
 let monitor = Monitor(store: store, secrets: secrets, checker: OfflineChecker(), defaults: defaults)
 monitor.start()
 let ui = UIState()
+let updater = Updater(defaults: defaults)   // never started: no network calls from the screenshot tool
 
 struct Dashboard: View {
     let monitor: Monitor
     let ui: UIState
     var body: some View {
-        ContentView().environment(monitor).environment(ui)
+        ContentView().environment(monitor).environment(ui).environment(updater)
     }
 }
 
@@ -211,7 +212,7 @@ struct FilledForm: View {
 try render(FilledForm(monitor: monitor), size: CGSize(width: 520, height: 370), title: nil,
            appearance: .aqua, to: outDir.appendingPathComponent("edit-account.png"))
 
-try render(SettingsView().environment(monitor), size: CGSize(width: 500, height: 520), title: "Settings",
+try render(SettingsView().environment(monitor).environment(updater), size: CGSize(width: 500, height: 520), title: "Settings",
            appearance: .aqua, to: outDir.appendingPathComponent("settings.png"))
 
 try? FileManager.default.removeItem(at: scratch)

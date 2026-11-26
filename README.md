@@ -36,6 +36,20 @@ app is open, including when the window is minimized or closed. Quit (⌘Q) stops
 
 Requires macOS 14 Sonoma or later, on Apple Silicon or Intel.
 
+## Updates
+
+IPTV Monitor checks GitHub for a new release when it launches and once a day after that. You
+can turn this off in Settings. You can also check any time with **IPTV Monitor → Check for
+Updates…** or the button in Settings.
+
+When an update is found, a banner and a dialog show what's new. **Install & Relaunch**:
+
+1. downloads the release zip from GitHub over HTTPS,
+2. checks it is IPTV Monitor at the expected version, with an intact signature,
+3. swaps it in place and relaunches.
+
+Your accounts, passwords and settings aren't touched.
+
 ## Build from source
 
 You need Xcode 16 or later, or just the Command Line Tools with Swift 6.
