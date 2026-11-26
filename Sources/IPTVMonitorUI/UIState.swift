@@ -1,0 +1,26 @@
+import AppKit
+import Observation
+
+/// UI state shared between menu commands and the window.
+@MainActor @Observable
+public final class UIState {
+    public var form: FormTarget?
+    public init() {}
+}
+
+public struct FormTarget: Identifiable, Equatable {
+    public let id = UUID()
+    public let accountID: UUID?   // nil = add
+    public init(accountID: UUID?) { self.accountID = accountID }
+}
+
+public enum Appearance {
+    public static let key = "appearance"
+    @MainActor public static func apply(_ value: String) {
+        switch value {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: NSApp.appearance = nil
+        }
+    }
+}

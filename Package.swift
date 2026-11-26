@@ -6,7 +6,10 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "IPTVMonitorCore"),
-        .executableTarget(name: "IPTVMonitor", dependencies: ["IPTVMonitorCore"]),
+        .target(name: "IPTVMonitorUI", dependencies: ["IPTVMonitorCore"]),
+        .executableTarget(name: "IPTVMonitor", dependencies: ["IPTVMonitorCore", "IPTVMonitorUI"]),
+        // Renders README screenshots with fictional demo data: swift run Screenshots
+        .executableTarget(name: "Screenshots", dependencies: ["IPTVMonitorCore", "IPTVMonitorUI"]),
         .testTarget(name: "IPTVMonitorCoreTests", dependencies: ["IPTVMonitorCore"]),
     ]
 )

@@ -2,11 +2,12 @@ import AppKit
 import IPTVMonitorCore
 import SwiftUI
 
-struct SettingsView: View {
+public struct SettingsView: View {
+    public init() {}
     @Environment(Monitor.self) private var monitor
     @AppStorage(Appearance.key) private var appearance = "system"
 
-    var body: some View {
+    public var body: some View {
         @Bindable var monitor = monitor
         Form {
             Section {

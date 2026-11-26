@@ -1,5 +1,6 @@
 import AppKit
 import IPTVMonitorCore
+import IPTVMonitorUI
 import SwiftUI
 
 @MainActor
@@ -33,28 +34,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.dockTile.badgeLabel = n > 0 ? String(n) : nil
         } onChange: { [weak self] in
             Task { @MainActor in self?.trackDockBadge() }
-        }
-    }
-}
-
-/// UI state shared between menu commands and the window.
-@MainActor @Observable
-final class UIState {
-    var form: FormTarget?
-}
-
-struct FormTarget: Identifiable, Equatable {
-    let id = UUID()
-    let accountID: UUID?   // nil = add
-}
-
-enum Appearance {
-    static let key = "appearance"
-    @MainActor static func apply(_ value: String) {
-        switch value {
-        case "light": NSApp.appearance = NSAppearance(named: .aqua)
-        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
-        default: NSApp.appearance = nil
         }
     }
 }
