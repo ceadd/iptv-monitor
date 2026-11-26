@@ -6,12 +6,14 @@ public struct ContentView: View {
     public init() {}
     @Environment(Monitor.self) private var monitor
     @Environment(UIState.self) private var ui
+    @Environment(Updater.self) private var updater
     @Environment(\.openWindow) private var openWindow
 
     public var body: some View {
         @Bindable var ui = ui
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                UpdateBanner()
                 header
                 if let err = monitor.saveError {
                     Text(err).font(.callout).foregroundStyle(Palette.errFg)
@@ -55,6 +57,9 @@ public struct ContentView: View {
         .onAppear {
             let open = openWindow
             ui.openMainWindow = { open(id: "main") }
+        }
+        .sheet(isPresented: Binding(get: { updater.showPrompt }, set: { updater.showPrompt = $0 })) {
+            UpdateSheet().environment(updater)
         }
         .sheet(item: $ui.form) { target in
             AccountForm(accountID: target.accountID)

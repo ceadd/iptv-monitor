@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let monitor = Monitor(store: AccountStore(directory: AccountStore.defaultDirectory),
                           secrets: KeychainSecretStore(), checker: XtreamClient())
     let ui = UIState()
+    let updater = Updater()
     private var activity: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -22,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         Appearance.apply(UserDefaults.standard.string(forKey: Appearance.key) ?? "system")
         monitor.start()
+        updater.startAutomaticChecks()
         trackDockBadge()
     }
 
