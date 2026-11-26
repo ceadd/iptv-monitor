@@ -11,7 +11,21 @@ A small native macOS app that keeps an eye on your **Xtream Codes** IPTV account
 It checks every account on an interval you choose (5 min – 24 h). Checks keep running while the
 app is open, including when the window is minimized or closed. Quit (⌘Q) stops it.
 
-> Screenshot: _coming soon_
+<p align="center">
+  <img src="docs/screenshots/dashboard-light.png" alt="IPTV Monitor dashboard" width="860">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/dashboard-dark.png" alt="Dark mode" width="420">
+  <img src="docs/screenshots/card-history.png" alt="Recent activity on a card" width="260">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/edit-account.png" alt="Edit account" width="420">
+  <img src="docs/screenshots/settings.png" alt="Settings" width="400">
+</p>
+
+<sub>Screenshots use fictional demo accounts (`.example` domains). Regenerate them with `swift run Screenshots`.</sub>
 
 ## Install
 

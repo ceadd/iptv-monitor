@@ -1,4 +1,5 @@
 import IPTVMonitorCore
+import IPTVMonitorUI
 import SwiftUI
 
 @main

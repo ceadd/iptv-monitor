@@ -2,11 +2,12 @@ import AppKit
 import IPTVMonitorCore
 import SwiftUI
 
-struct ContentView: View {
+public struct ContentView: View {
+    public init() {}
     @Environment(Monitor.self) private var monitor
     @Environment(UIState.self) private var ui
 
-    var body: some View {
+    public var body: some View {
         @Bindable var ui = ui
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {

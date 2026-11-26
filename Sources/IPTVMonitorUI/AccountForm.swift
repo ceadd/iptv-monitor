@@ -1,8 +1,9 @@
 import IPTVMonitorCore
 import SwiftUI
 
-struct AccountForm: View {
+public struct AccountForm: View {
     let accountID: UUID?
+    public init(accountID: UUID?) { self.accountID = accountID }
     @Environment(Monitor.self) private var monitor
     @Environment(\.dismiss) private var dismiss
 
@@ -14,7 +15,7 @@ struct AccountForm: View {
     @State private var error: String?
     @State private var loaded = false
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(accountID == nil ? "Add Xtream account" : "Edit account").font(.headline)
             Form {

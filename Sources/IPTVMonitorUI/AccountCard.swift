@@ -2,8 +2,12 @@ import AppKit
 import IPTVMonitorCore
 import SwiftUI
 
-struct AccountCard: View {
+public struct AccountCard: View {
     let account: Account
+    public init(account: Account, showHistory: Bool = false) {
+        self.account = account
+        _showHistory = State(initialValue: showHistory)
+    }
     @Environment(Monitor.self) private var monitor
     @Environment(UIState.self) private var ui
     @State private var showHistory = false
@@ -11,7 +15,7 @@ struct AccountCard: View {
 
     private var isChecking: Bool { monitor.checking.contains(account.id) }
 
-    var body: some View {
+    public var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { ctx in
             VStack(alignment: .leading, spacing: 12) {
                 head
@@ -159,7 +163,7 @@ struct AccountCard: View {
             Button { Task { await monitor.refresh(account.id) } } label: { Image(systemName: "arrow.clockwise") }
                 .disabled(isChecking).help("Check now")
             Button("Edit") { ui.form = FormTarget(accountID: account.id) }
-            Button("Remove") { confirmRemove = true }.foregroundStyle(Palette.bad)
+            Button { confirmRemove = true } label: { Text("Remove").foregroundStyle(Palette.bad) }
         }
         .controlSize(.small)
     }

@@ -10,7 +10,7 @@ VERSION=$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/IPTVMonitorC
 APP="build/$APP_NAME.app"
 
 echo "→ Building IPTV Monitor $VERSION (release, universal)…"
-swift build -c release --arch arm64 --arch x86_64
+swift build -c release --arch arm64 --arch x86_64 --product IPTVMonitor
 BIN_DIR=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
 
 echo "→ Assembling $APP"
