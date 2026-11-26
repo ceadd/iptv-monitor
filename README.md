@@ -1,0 +1,87 @@
+# IPTV Monitor
+
+A small native macOS app that keeps an eye on your **Xtream Codes** IPTV accounts:
+
+- **Status**: Active, Expired, Banned, or Problem
+- **Expiry date**, with a warning when it's 14 days away or less
+- **Connections** in use vs. allowed
+- **Latency** of the provider's panel
+- **Last online**: when the account was last seen in use, with a short activity history
+
+It checks every account on an interval you choose (5 min – 24 h). Checks keep running while the
+app is open, including when the window is minimized or closed. Quit (⌘Q) stops it.
+
+> Screenshot: _coming soon_
+
+## Install
+
+1. Download the latest `IPTV-Monitor-x.y.z.zip` from [Releases](../../releases) and unzip it.
+2. Drag **IPTV Monitor.app** into **Applications**.
+3. The first time, **right-click the app → Open → Open**. The app is open source but isn't
+   notarized by Apple (that needs a paid developer account), so macOS asks once.
+
+Requires macOS 14 Sonoma or later, on Apple Silicon or Intel.
+
+## Build from source
+
+You need Xcode 16 or later, or just the Command Line Tools with Swift 6.
+
+```bash
+git clone https://github.com/ceadd/iptv-monitor.git
+cd iptv-monitor
+./build.sh            # → build/IPTV Monitor.app and dist/IPTV-Monitor-<version>.zip
+./build.sh --install  # also copies it to /Applications
+```
+
+Run the tests with `swift test`.
+
+## Privacy
+
+- Everything happens on your Mac. There's no server, no analytics, and no account.
+- Account details are saved in `~/Library/Application Support/IPTV Monitor/accounts.json`.
+  **Passwords are stored in your macOS Keychain**, never in that file.
+- Each check makes the same login request a player app makes
+  (`player_api.php?username=…&password=…`), sent straight from your connection to your provider.
+  Requests identify as VLC.
+
+## How checks stay reliable
+
+- **Player-like requests.** Each check uses Apple's own networking stack and a VLC user-agent, so
+  panels see an ordinary player.
+- **Retries with backoff.** Timeouts, dropped connections and server errors (5xx/429) get up to
+  3 attempts. A definite answer (wrong password, blocked) is never retried, to avoid hammering
+  your provider.
+- **No false alarms.** One failed check keeps the last good data on screen with a small
+  "retrying" note. A card only turns to **Problem** after 2 failures in a row. A rejected login
+  shows right away.
+- **Gentle on providers.** Accounts are checked one at a time, and the minimum interval is
+  5 minutes.
+- **Messy panels handled.** Self-signed certificates, plain `http://`, and panels that send
+  numbers as strings all work.
+
+## FAQ
+
+**"Blocked by the server"**: the panel answered with HTTP 403 or a web page (often Cloudflare)
+instead of account data. Some providers only allow their own apps or certain regions. Try the
+exact server URL your player app uses.
+
+**"Login rejected"**: the server is reachable but didn't accept the username/password.
+
+**macOS asks to allow Keychain access after an update**: each build is signed ad-hoc, so macOS
+treats it as a new app. Click **Always Allow**.
+
+**Moving from the old browser-based IPTV Monitor?** Your accounts are imported automatically the
+first time you open the app. The old data file is renamed to
+`iptv_monitor_data.imported.json`. It still holds plain-text passwords, so delete it once you've
+checked everything came across.
+
+## Contributing
+
+Issues and pull requests are welcome. The code is split into:
+
+- `Sources/IPTVMonitorCore`: networking, parsing, scheduling, storage (all unit-tested)
+- `Sources/IPTVMonitor`: the SwiftUI app
+
+## License
+
+MIT © 2026 CEADD
