@@ -27,7 +27,8 @@ private func makeMonitor(_ checker: FakeChecker, now: Date = Date(timeIntervalSi
     let store = AccountStore(directory: tempDir())
     let secrets = InMemorySecretStore()
     let defaults = UserDefaults(suiteName: UUID().uuidString)!
-    let m = Monitor(store: store, secrets: secrets, checker: checker, defaults: defaults, gap: .zero, now: { now })
+    let m = Monitor(store: store, secrets: secrets, checker: checker, defaults: defaults, now: { now })
+    m.checkDelaySeconds = 0
     return (m, store, secrets)
 }
 
@@ -147,6 +148,37 @@ private func waitUntil(_ cond: () async -> Bool) async {
 
         m.userAgent = "   "
         #expect(m.userAgent == "VLC/3.0.21 LibVLC/3.0.21")
+    }
+
+    @Test func checkDelaySetting() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let m = Monitor(store: AccountStore(directory: tempDir()), secrets: InMemorySecretStore(),
+                        checker: FakeChecker(), defaults: defaults)
+        #expect(m.checkDelaySeconds == 5)
+        m.checkDelaySeconds = -3
+        #expect(m.checkDelaySeconds == 0)
+        m.checkDelaySeconds = 500
+        #expect(m.checkDelaySeconds == 60)
+        m.checkDelaySeconds = 8
+        let reloaded = Monitor(store: AccountStore(directory: tempDir()), secrets: InMemorySecretStore(),
+                               checker: FakeChecker(), defaults: defaults)
+        #expect(reloaded.checkDelaySeconds == 8)
+    }
+
+    @Test func waitsBetweenAccountsNotBefore() async throws {
+        let c = FakeChecker()
+        let (m, _, _) = makeMonitor(c)
+        m.checkDelaySeconds = 1
+        _ = try m.add(name: "a", url: "h1", username: "u1", password: "p", customizeLink: nil)
+        let clock = ContinuousClock()
+        var t = clock.now
+        await m.refreshAll()                       // one account: no wait at all
+        #expect(clock.now - t < .milliseconds(500))
+        _ = try m.add(name: "b", url: "h2", username: "u2", password: "p", customizeLink: nil)
+        t = clock.now
+        await m.refreshAll()                       // two accounts: one 1 s wait between them
+        let elapsed = clock.now - t
+        #expect(elapsed >= .milliseconds(950) && elapsed < .milliseconds(1800))
     }
 
     @Test func attentionCount() async throws {

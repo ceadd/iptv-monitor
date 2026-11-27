@@ -7,6 +7,9 @@ public final class Monitor {
     public static let intervalKey = "intervalMinutes"
     public static let intervalRange = 5...1440
     public static let userAgentKey = "userAgent"
+    public static let checkDelayKey = "checkDelaySeconds"
+    public static let checkDelayRange = 0...60
+    public static let defaultCheckDelay = 5
 
     public private(set) var accounts: [Account] = []
     public private(set) var checking: Set<UUID> = []
@@ -36,27 +39,38 @@ public final class Monitor {
         }
     }
 
+    /// Pause between accounts during a refresh, so providers don't see a burst of logins. Default 5 s.
+    public var checkDelaySeconds: Int {
+        get { storedCheckDelay }
+        set {
+            let v = min(Self.checkDelayRange.upperBound, max(Self.checkDelayRange.lowerBound, newValue))
+            storedCheckDelay = v
+            defaults.set(v, forKey: Self.checkDelayKey)
+        }
+    }
+
     public var intervalSeconds: TimeInterval { TimeInterval(intervalMinutes * 60) }
     public var attentionCount: Int { accounts.filter(\.needsAttention).count }
 
     private var storedInterval: Int
     private var storedUserAgent: String
+    private var storedCheckDelay: Int
     @ObservationIgnored private let store: AccountStore
     @ObservationIgnored private let secrets: SecretStore
     @ObservationIgnored private let checker: AccountChecker
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let gap: Duration
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var loop: Task<Void, Never>?
 
     public init(store: AccountStore, secrets: SecretStore, checker: AccountChecker,
-                defaults: UserDefaults = .standard, gap: Duration = .seconds(1),
+                defaults: UserDefaults = .standard,
                 now: @escaping () -> Date = Date.init) {
         self.store = store
         self.secrets = secrets
         self.checker = checker
         self.defaults = defaults
-        self.gap = gap
+        let delay = defaults.object(forKey: Self.checkDelayKey) as? Int ?? Self.defaultCheckDelay
+        self.storedCheckDelay = min(Self.checkDelayRange.upperBound, max(Self.checkDelayRange.lowerBound, delay))
         self.now = now
         let ua = defaults.string(forKey: Self.userAgentKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.storedUserAgent = ua.isEmpty ? AppInfo.userAgent : ua
@@ -104,7 +118,7 @@ public final class Monitor {
         isRefreshingAll = true
         let ids = accounts.map(\.id)
         for (i, id) in ids.enumerated() {
-            if i > 0 && gap > .zero { try? await Task.sleep(for: gap) }
+            if i > 0 && checkDelaySeconds > 0 { try? await Task.sleep(for: .seconds(checkDelaySeconds)) }
             await checkOne(id)
         }
         nextRunAt = now().addingTimeInterval(intervalSeconds)

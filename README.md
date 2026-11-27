@@ -82,8 +82,8 @@ Run the tests with `swift test`.
 - **No false alarms.** One failed check keeps the last good data on screen with a small
   "retrying" note. A card only turns to **Problem** after 2 failures in a row. A rejected login
   shows right away.
-- **Gentle on providers.** Accounts are checked one at a time, and the minimum interval is
-  5 minutes.
+- **Gentle on providers.** Accounts are checked one at a time with a pause in between (5 s by
+  default, adjustable in Settings), and the minimum interval is 5 minutes.
 - **Messy panels handled.** Self-signed certificates, plain `http://`, and panels that send
   numbers as strings all work.
 
