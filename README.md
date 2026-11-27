@@ -1,31 +1,32 @@
-# IPTV Monitor
+<p align="center">
+  <img src="docs/images/icon.png" width="128" height="128" alt="IPTV Monitor icon">
+</p>
 
-> [!TIP]
-> **IPTV Monitor is free, open source, and has no ads or tracking.** It's built and maintained in
-> spare time. If it saves you from a surprise expired account, please consider a small Bitcoin
-> tip. The first goal is the $99/year Apple Developer membership: it removes the
-> "unidentified developer" warning on first launch and makes updates smoother for everyone.
+<h1 align="center">IPTV Monitor</h1>
+
+<p align="center">
+  <b>Never get caught by an expired IPTV account again.</b><br>
+  Keeps an eye on your Xtream Codes accounts: status, expiry, connections and who's watching. Free, open source, and made for the Mac.
+</p>
+
+<p align="center">
+  <a href="https://github.com/ceadd/iptv-monitor/releases/latest"><b>⬇︎ Download for Mac</b></a>
+  &nbsp;·&nbsp; Apple Silicon &amp; Intel · macOS 14+
+  &nbsp;·&nbsp; Made by CEADD (Chad L)
+  &nbsp;·&nbsp; <a href="#-support-iptv-monitor">☕ Donate</a>
+</p>
+
+## ☕ Support IPTV Monitor
+
+> **IPTV Monitor is free, with no ads, no tracking, and no subscription. It's built and maintained by one person in their spare time.**
 >
-> <img src="docs/bitcoin-qr.png" alt="Bitcoin donation QR code" width="132" align="right">
+> If it's saved you from a surprise expired account, or shown you someone else was using your line, consider sending a few bucks in Bitcoin. Every donation, however small, keeps updates coming: new fixes, support for more panels, and an Apple developer membership so macOS stops warning on first launch.
 >
-> **Bitcoin (BTC):**
-> ```
-> bc1qcz9j8l67glnq72xmxn82gctz2pc2wapq05cnyw
-> ```
-> Scan the QR code with any Bitcoin wallet, or copy the address above. Any amount helps. Thank you! 🧡
+> **Bitcoin:** `bc1qcz9j8l67glnq72xmxn82gctz2pc2wapq05cnyw`
 >
-> <br clear="right">
-
-A small native macOS app that keeps an eye on your **Xtream Codes** IPTV accounts:
-
-- **Status**: Active, Expired, Banned, or Problem
-- **Expiry date**, with a warning when it's 14 days away or less
-- **Connections** in use vs. allowed
-- **Latency** of the provider's panel
-- **Last online**: when the account was last seen in use, with a short activity history
-
-It checks every account on an interval you choose (5 min – 24 h). Checks keep running while the
-app is open, including when the window is minimized or closed. Quit (⌘Q) stops it.
+> <details><summary>Show QR code</summary><br><img src="docs/images/bitcoin-qr.png" width="200" alt="Bitcoin QR code for bc1qcz9j8l67glnq72xmxn82gctz2pc2wapq05cnyw"></details>
+>
+> Not into crypto? A ⭐ on this repo helps more people find it, and that's free.
 
 <p align="center">
   <img src="docs/screenshots/dashboard-light.png" alt="IPTV Monitor dashboard" width="860">
@@ -42,6 +43,17 @@ app is open, including when the window is minimized or closed. Quit (⌘Q) stops
 </p>
 
 <sub>Screenshots use fictional demo accounts (`.example` domains). Regenerate them with `swift run Screenshots`.</sub>
+
+## Features
+
+- **Status at a glance**: Active, Expired, Banned, or Problem
+- **Expiry date**, with a warning when it's 14 days away or less
+- **Connections** in use vs. allowed, plus each account's created date
+- **Latency** of the provider's panel
+- **Last online**: when the account was last in use, with its last 10 sessions
+- **Runs in the background** on the interval you choose (5 min – 24 h), even with the window minimized or closed. Quit (⌘Q) stops it.
+- **Gentle on providers**: one account at a time, with a pause in between
+- **Updates itself** from GitHub releases
 
 ## Install
 
