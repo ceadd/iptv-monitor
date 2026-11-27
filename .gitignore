@@ -4,4 +4,3 @@ dist/
 .swiftpm/
 *.xcodeproj
 .DS_Store
-.superpowers/

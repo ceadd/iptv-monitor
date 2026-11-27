@@ -1,5 +1,21 @@
 # IPTV Monitor
 
+> [!TIP]
+> **IPTV Monitor is free, open source, and has no ads or tracking.** It's built and maintained in
+> spare time. If it saves you from a surprise expired account, please consider a small Bitcoin
+> tip. The first goal is the $99/year Apple Developer membership: it removes the
+> "unidentified developer" warning on first launch and makes updates smoother for everyone.
+>
+> <img src="docs/bitcoin-qr.png" alt="Bitcoin donation QR code" width="132" align="right">
+>
+> **Bitcoin (BTC):**
+> ```
+> bc1qcz9j8l67glnq72xmxn82gctz2pc2wapq05cnyw
+> ```
+> Scan the QR code with any Bitcoin wallet, or copy the address above. Any amount helps. Thank you! 🧡
+>
+> <br clear="right">
+
 A small native macOS app that keeps an eye on your **Xtream Codes** IPTV accounts:
 
 - **Status**: Active, Expired, Banned, or Problem
@@ -32,7 +48,8 @@ app is open, including when the window is minimized or closed. Quit (⌘Q) stops
 1. Download the latest `IPTV-Monitor-x.y.z.zip` from [Releases](../../releases) and unzip it.
 2. Drag **IPTV Monitor.app** into **Applications**.
 3. The first time, **right-click the app → Open → Open**. The app is open source but isn't
-   notarized by Apple (that needs a paid developer account), so macOS asks once.
+   notarized by Apple yet (that needs a paid developer account, which donations go toward), so
+   macOS asks once.
 
 Requires macOS 14 Sonoma or later, on Apple Silicon or Intel.
 
