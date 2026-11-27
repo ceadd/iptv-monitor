@@ -47,6 +47,17 @@ public struct SettingsView: View {
                         Text("minutes")
                     }
                 }
+                Stepper(value: $monitor.checkDelaySeconds, in: Monitor.checkDelayRange) {
+                    HStack {
+                        Text("Wait between accounts")
+                        TextField("", value: $monitor.checkDelaySeconds, format: .number)
+                            .frame(width: 44)
+                            .multilineTextAlignment(.trailing)
+                        Text(monitor.checkDelaySeconds == 1 ? "second" : "seconds")
+                    }
+                }
+                Text("Accounts are checked one at a time with this pause in between, so providers don't see a burst of logins. Default 5 seconds.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("Checks keep running while the app is open — even when the window is minimized or closed. Quit (⌘Q) to stop.")
                     .font(.caption).foregroundStyle(.secondary)
             }
