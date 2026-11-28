@@ -8,9 +8,9 @@ public struct AccountCard: View {
     @Environment(Monitor.self) private var monitor
     @Environment(UIState.self) private var ui
     @State private var confirmRemove = false
-    /// Ticks every 30 s so relative times ("3 min ago") stay current. Kept as plain state rather than a
-    /// TimelineView wrapper, which swallowed updates to other card state (the activity button didn't react).
-    @State private var now = Date()
+    /// Relative times come from the shared app clock (see `UIState.now`), not a per-card timer: a
+    /// per-card timer paused while the window was closed and showed stale times after reopening.
+    private var now: Date { ui.now }
 
     private var isChecking: Bool { monitor.checking.contains(account.id) }
     private var showActivity: Binding<Bool> {
@@ -27,12 +27,6 @@ public struct AccountCard: View {
             content(now: now)
             Divider().overlay(Palette.footLine)
             foot
-        }
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                now = Date()
-            }
         }
         .padding(16)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))

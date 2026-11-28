@@ -9,7 +9,13 @@ public final class UIState {
     public var activityAccount: UUID?
     /// Re-opens the main window after it was closed (set by the window itself on first appearance).
     @ObservationIgnored public var openMainWindow: (() -> Void)?
+    /// App-wide clock for relative times ("3 hrs ago", "9d left"). Ticked by the app every 30 s and
+    /// immediately when the window opens, the app is activated, or the Mac wakes — so cards are never
+    /// showing times computed from when the window was last open.
+    public private(set) var now = Date()
     public init() {}
+
+    public func tick(to date: Date = Date()) { now = date }
 }
 
 public struct FormTarget: Identifiable, Equatable {

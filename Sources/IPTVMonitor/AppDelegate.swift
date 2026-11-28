@@ -19,12 +19,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             reason: "Monitoring IPTV accounts on a schedule")
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.monitor.handleWake() }
+            MainActor.assumeIsolated { self?.ui.tick(); self?.monitor.handleWake() }
         }
+        startClock()
         Appearance.apply(UserDefaults.standard.string(forKey: Appearance.key) ?? "system")
         monitor.start()
         updater.startAutomaticChecks()
         trackDockBadge()
+    }
+
+    /// Keeps relative times current: every 30 s regardless of the window, and right away whenever
+    /// the app comes to the front or a window becomes active.
+    private func startClock() {
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                self?.ui.tick()
+            }
+        }
+        for name in [NSApplication.didBecomeActiveNotification, NSWindow.didBecomeKeyNotification,
+                     NSWindow.didDeminiaturizeNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.ui.tick() }
+            }
+        }
     }
 
     /// Closing the window keeps the app (and monitoring) running. Quit stops it.
