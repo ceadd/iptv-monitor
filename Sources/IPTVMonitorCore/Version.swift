@@ -1,5 +1,5 @@
 public enum AppInfo {
-    public static let version = "1.2.3"
+    public static let version = "1.2.4"
     public static let bundleID = "com.ceadd.iptvmonitor"
     public static let userAgent = "VLC/3.0.21 LibVLC/3.0.21"
     /// GitHub repository that publishes releases (used by the updater).
