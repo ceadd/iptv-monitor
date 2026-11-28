@@ -184,6 +184,32 @@ try render(ActivityPopover(account: living, now: now).background(Color(nsColor: 
            size: CGSize(width: 380, height: 400), title: nil, appearance: .aqua,
            to: outDir.appendingPathComponent("activity.png"))
 
+// Self-check: cards must follow the shared clock — a stale clock (window reopened after hours) has to
+// be corrected by a tick. Renders a card at a clock 12 h behind, then ticks, and compares the pixels.
+if CommandLine.arguments.contains("--check-clock") {
+    var acct = monitor.accounts[1]          // "Cottage": last online a few days ago
+    acct.sessions = [ActivitySession(start: now - 19 * 3600, end: now - 18 * 3600, peak: 1)]
+    let host = NSHostingView(rootView: AccountCard(account: acct).environment(monitor).environment(ui).frame(width: 360).padding(20))
+    let w = OffscreenWindow(contentRect: CGRect(x: -10_000, y: -10_000, width: 400, height: 420),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+    w.contentView = host
+    w.orderFrontRegardless()
+    func snapshot() -> Data {
+        RunLoop.main.run(until: Date() + 0.6)
+        let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return rep.representation(using: .png, properties: [:])!
+    }
+    ui.tick(to: now - 12 * 3600)            // what a stale card clock looked like
+    let stale = snapshot()
+    try stale.write(to: outDir.appendingPathComponent("clock-stale.png"))
+    ui.tick()                               // what opening the window / activating the app now does
+    let fresh = snapshot()
+    try fresh.write(to: outDir.appendingPathComponent("clock-fresh.png"))
+    print(stale != fresh ? "✓ clock check: card redrew after tick" : "✘ clock check: card did not change")
+    exit(stale != fresh ? 0 : 1)
+}
+
 // Self-check: pressing "Last online" on a card must open the activity popover.
 if CommandLine.arguments.contains("--check-popover") {
     let host = NSHostingView(rootView: AccountCard(account: living).environment(monitor).environment(ui).frame(width: 360).padding(20))

@@ -55,6 +55,7 @@ public struct ContentView: View {
             }
         }
         .onAppear {
+            ui.tick()
             let open = openWindow
             ui.openMainWindow = { open(id: "main") }
         }
