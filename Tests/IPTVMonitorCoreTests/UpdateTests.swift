@@ -78,6 +78,25 @@ private let releaseJSON = """
         #expect(throws: UpdateError.self) { try UpdateInstaller.extract(zip: zip, expectedVersion: "9.9.9", into: tempDir()) }
     }
 
+    @Test func clearsQuarantineFlag() throws {
+        let (zip, _) = try makeZip(bundleID: AppInfo.bundleID, version: "9.9.9")
+        let app = try UpdateInstaller.extract(zip: zip, expectedVersion: "9.9.9", into: tempDir())
+        let bin = app.appendingPathComponent("Contents/MacOS/IPTVMonitor").path
+        func xattrs() -> String {
+            let p = Process(); let pipe = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/xattr"); p.arguments = [bin]; p.standardOutput = pipe
+            try? p.run(); p.waitUntilExit()
+            return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        }
+        let set = Process()
+        set.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        set.arguments = ["-w", "com.apple.quarantine", "0081;00000000;Safari;", bin]
+        try set.run(); set.waitUntilExit()
+        #expect(xattrs().contains("com.apple.quarantine"))
+        UpdateInstaller.clearQuarantine(app)
+        #expect(!xattrs().contains("com.apple.quarantine"))
+    }
+
     @Test func replacesAppInPlace() throws {
         let (zip, _) = try makeZip(bundleID: AppInfo.bundleID, version: "9.9.9")
         let installDir = tempDir()

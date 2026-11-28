@@ -59,9 +59,15 @@
 
 1. Download the latest `IPTV-Monitor-x.y.z.zip` from [Releases](../../releases) and unzip it.
 2. Drag **IPTV Monitor.app** into **Applications**.
-3. The first time, **right-click the app → Open → Open**. The app is open source but isn't
-   notarized by Apple yet (that needs a paid developer account, which donations go toward), so
-   macOS asks once.
+3. Open Terminal and run this once, so macOS doesn't block the first launch:
+   ```bash
+   xattr -cr "/Applications/IPTV Monitor.app"
+   ```
+   The app is open source but isn't notarized by Apple yet (that needs a paid developer account,
+   which donations go toward). Without this step macOS shows an "unidentified developer" warning.
+   If you skip it, right-click the app → **Open** → **Open** once instead.
+
+Updates installed from inside the app clear this automatically, so you only ever do it once.
 
 Requires macOS 14 Sonoma or later, on Apple Silicon or Intel.
 

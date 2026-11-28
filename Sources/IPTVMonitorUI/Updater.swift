@@ -46,12 +46,23 @@ public final class Updater {
     private var storedAutoCheck: Bool
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let fetch: @Sendable () async throws -> ReleaseInfo
+    @ObservationIgnored private let currentVersion: String
+    @ObservationIgnored private let installLocation: URL
+    @ObservationIgnored private let relaunchHandler: ((URL) -> Void)?
+    /// Timestamped progress lines, for diagnosing a stuck update.
+    public private(set) var log: [String] = []
     @ObservationIgnored private var loop: Task<Void, Never>?
 
     public init(defaults: UserDefaults = .standard,
-                fetch: @escaping @Sendable () async throws -> ReleaseInfo = { try await UpdateCheck.fetchLatest() }) {
+                fetch: @escaping @Sendable () async throws -> ReleaseInfo = { try await UpdateCheck.fetchLatest() },
+                currentVersion: String = AppInfo.version,
+                installLocation: URL = Bundle.main.bundleURL,
+                relaunch: ((URL) -> Void)? = nil) {
         self.defaults = defaults
         self.fetch = fetch
+        self.currentVersion = currentVersion
+        self.installLocation = installLocation
+        self.relaunchHandler = relaunch
         self.storedAutoCheck = defaults.object(forKey: Self.autoCheckKey) as? Bool ?? true
     }
 
@@ -75,7 +86,7 @@ public final class Updater {
         do {
             let latest = try await fetch()
             lastChecked = Date()
-            if UpdateCheck.isNewer(latest.version, than: AppInfo.version) {
+            if UpdateCheck.isNewer(latest.version, than: currentVersion) {
                 state = .available(latest)
                 // Automatic checks pop the dialog once per version; the banner stays either way.
                 if userInitiated || defaults.string(forKey: Self.dismissedKey) != latest.version { showPrompt = true }
@@ -107,13 +118,15 @@ public final class Updater {
             NSWorkspace.shared.open(release.pageURL)
             return
         }
-        let current = Bundle.main.bundleURL
+        let current = installLocation
         state = .downloading(release)
+        note("download start \(url.absoluteString)")
         do {
             var req = URLRequest(url: url, timeoutInterval: 120)
             req.setValue("IPTVMonitor/\(AppInfo.version)", forHTTPHeaderField: "User-Agent")
             let (tmp, resp) = try await URLSession.shared.download(for: req)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 200
+            note("download finished HTTP \(code)")
             guard code == 200 else { throw UpdateError.badResponse(code) }
 
             state = .installing(release)
@@ -123,34 +136,54 @@ public final class Updater {
                 try FileManager.default.moveItem(at: tmp, to: zip)
                 let app = try UpdateInstaller.extract(zip: zip, expectedVersion: release.version, into: staging)
                 try UpdateInstaller.verifySignature(app)
+                UpdateInstaller.clearQuarantine(app)
                 return (staging, app)
             }.value
+            note("extracted + verified \(newApp.path)")
             defer { try? FileManager.default.removeItem(at: staging) }
             do {
                 try UpdateInstaller.replace(appAt: current, with: newApp)
             } catch {
                 throw InstallLocationError()
             }
-            relaunch(at: current)
+            // Same as running `xattr -cr` on the installed app: no "unidentified developer" prompt
+            // or trip to Privacy & Security when the new version opens.
+            UpdateInstaller.clearQuarantine(current)
+            note("replaced \(current.path), cleared quarantine")
+            if let relaunchHandler { relaunchHandler(current) } else { relaunch(at: current) }
         } catch is InstallLocationError {
+            note("replace failed")
             state = .failed("IPTV Monitor couldn't replace itself at \(current.deletingLastPathComponent().path). Download the update from GitHub and drag it into Applications.")
             showPrompt = true
         } catch {
+            note("failed: \(error)")
             state = .failed(Self.describe(error))
             showPrompt = true
         }
+    }
+
+    private func note(_ s: String) {
+        log.append("\(Date().formatted(date: .omitted, time: .standard))  \(s)")
     }
 
     private struct InstallLocationError: Error {}
 
     /// Starts the new copy once this process has exited, then quits.
     private func relaunch(at app: URL) {
+        // macOS refuses to quit while a window has a sheet attached (the update dialog is one), and
+        // `terminate` then silently returns — which left the dialog spinning on "Installing…".
+        showPrompt = false
+        for w in NSApp.windows { if let sheet = w.attachedSheet { w.endSheet(sheet) } }
+
         let pid = ProcessInfo.processInfo.processIdentifier
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while /bin/kill -0 \(pid) 2>/dev/null; do /bin/sleep 0.2; done; /usr/bin/open \"$0\"", app.path]
+        // Wait for this process to exit, clear quarantine one last time (xattr -cr), then open the new copy.
+        p.arguments = ["-c", "while /bin/kill -0 \(pid) 2>/dev/null; do /bin/sleep 0.2; done; /usr/bin/xattr -cr \"$0\"; /usr/bin/open \"$0\"", app.path]
         try? p.run()
-        NSApp.terminate(nil)
+        DispatchQueue.main.async { NSApp.terminate(nil) }
+        // Accounts are saved after every change, so a hard exit is safe if anything still blocks quitting.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { exit(0) }
     }
 
     private static func describe(_ error: Error) -> String {

@@ -184,6 +184,27 @@ try render(ActivityPopover(account: living, now: now).background(Color(nsColor: 
            size: CGSize(width: 380, height: 400), title: nil, appearance: .aqua,
            to: outDir.appendingPathComponent("activity.png"))
 
+// Diagnostic: run the real updater against the real latest GitHub release, installing into a
+// throwaway copy of the app (given as the second argument) with relaunch disabled.
+if let i = CommandLine.arguments.firstIndex(of: "--check-update"), i + 1 < CommandLine.arguments.count {
+    let target = URL(fileURLWithPath: CommandLine.arguments[i + 1])
+    let u = Updater(defaults: defaults, currentVersion: "0.0.1", installLocation: target,
+                    relaunch: { print("relaunch requested for \($0.path)") })
+    let started = Date()
+    Task { @MainActor in
+        await u.check(userInitiated: true)
+        print("check → \(u.state)")
+        await u.install()
+        print("install → \(u.state)")
+        u.log.forEach { print("  " + $0) }
+        exit(0)
+    }
+    while Date().timeIntervalSince(started) < 150 { RunLoop.main.run(until: Date() + 1) }
+    print("✘ still running after 150 s, state: \(u.state)")
+    u.log.forEach { print("  " + $0) }
+    exit(1)
+}
+
 // Self-check: cards must follow the shared clock — a stale clock (window reopened after hours) has to
 // be corrected by a tick. Renders a card at a clock 12 h behind, then ticks, and compares the pixels.
 if CommandLine.arguments.contains("--check-clock") {

@@ -137,6 +137,19 @@ public enum UpdateInstaller {
         guard p.terminationStatus == 0 else { throw UpdateError.invalidBundle("signature check failed") }
     }
 
+    /// Removes extended attributes such as the "downloaded from the internet" quarantine flag, so the
+    /// new version opens without a Gatekeeper prompt. (Files the app downloads itself normally don't
+    /// get the flag; this is a safety net.) Same as `xattr -cr`.
+    public static func clearQuarantine(_ app: URL) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        p.arguments = ["-cr", app.path]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+        p.waitUntilExit()
+    }
+
     /// Atomically swaps the installed app for the new one. Safe while the old app is running.
     public static func replace(appAt current: URL, with new: URL) throws {
         _ = try FileManager.default.replaceItemAt(current, withItemAt: new)
