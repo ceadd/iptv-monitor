@@ -63,17 +63,23 @@ private struct LoginEnvelope: Decodable {
 }
 
 public enum XtreamParser {
+    static func looksLikeHTML(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("<") { return true }
+        let head = t.prefix(2048).lowercased()
+        return head.contains("<html") || head.contains("<!doctype") || head.contains("<head")
+    }
+
     public static func parse(_ data: Data) throws(CheckError) -> ParsedLogin {
         let text = String(decoding: data, as: UTF8.self)
-        guard let start = text.firstIndex(of: "{") else {
-            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if t.hasPrefix("<") { throw .blocked }
-            throw .unexpectedResponse
-        }
+        // A web page instead of JSON means a firewall/Cloudflare/"access denied" page. Those pages
+        // usually contain braces (CSS, scripts), so this is decided only after JSON parsing fails.
+        let notAccountData: CheckError = looksLikeHTML(text) ? .blocked : .unexpectedResponse
+        guard let start = text.firstIndex(of: "{") else { throw notAccountData }
         let json = Data(text[start...].utf8)
         let envelope: LoginEnvelope
         do { envelope = try JSONDecoder().decode(LoginEnvelope.self, from: json) }
-        catch { throw .unexpectedResponse }
+        catch { throw notAccountData }
 
         guard let ui = envelope.userInfo, !ui.isEmpty else { return .rejected }
         let auth = ui["auth"]?.intValue

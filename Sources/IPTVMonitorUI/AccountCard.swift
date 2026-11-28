@@ -161,7 +161,7 @@ public struct AccountCard: View {
     private var foot: some View {
         HStack(spacing: 6) {
             if let t = account.lastAttemptAt {
-                Text("Checked \(Formatting.time(t))").font(.caption2).foregroundStyle(Palette.dim)
+                Text(Formatting.checked(t, now: now)).font(.caption2).foregroundStyle(Palette.dim)
             }
             Spacer()
             if let link = account.customizeLink {
