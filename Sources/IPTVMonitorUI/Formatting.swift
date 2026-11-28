@@ -6,6 +6,11 @@ enum Formatting {
     static func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
     static func dayMonth(_ d: Date) -> String { d.formatted(.dateTime.month(.abbreviated).day()) }
 
+    /// "Checked 9:19 AM" today, "Checked Nov 25, 9:19 AM" otherwise.
+    static func checked(_ d: Date, now: Date) -> String {
+        Calendar.current.isDate(d, inSameDayAs: now) ? "Checked \(time(d))" : "Checked \(dayMonth(d)), \(time(d))"
+    }
+
     static func daysLeft(_ exp: Date?, now: Date) -> Int? {
         exp.map { Int(floor($0.timeIntervalSince(now) / 86400)) }
     }

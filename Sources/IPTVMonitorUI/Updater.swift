@@ -45,10 +45,13 @@ public final class Updater {
 
     private var storedAutoCheck: Bool
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let fetch: @Sendable () async throws -> ReleaseInfo
     @ObservationIgnored private var loop: Task<Void, Never>?
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = .standard,
+                fetch: @escaping @Sendable () async throws -> ReleaseInfo = { try await UpdateCheck.fetchLatest() }) {
         self.defaults = defaults
+        self.fetch = fetch
         self.storedAutoCheck = defaults.object(forKey: Self.autoCheckKey) as? Bool ?? true
     }
 
@@ -67,9 +70,10 @@ public final class Updater {
 
     public func check(userInitiated: Bool) async {
         guard !isBusy else { return }
+        let previous = state
         state = .checking
         do {
-            let latest = try await UpdateCheck.fetchLatest()
+            let latest = try await fetch()
             lastChecked = Date()
             if UpdateCheck.isNewer(latest.version, than: AppInfo.version) {
                 state = .available(latest)
@@ -80,7 +84,9 @@ public final class Updater {
             }
         } catch {
             lastChecked = Date()
-            state = userInitiated ? .failed(Self.describe(error)) : .idle
+            // A failed background check (offline, GitHub hiccup) keeps whatever was known before,
+            // so an "update available" banner doesn't vanish just because one check failed.
+            state = userInitiated ? .failed(Self.describe(error)) : previous
         }
     }
 

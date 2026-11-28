@@ -11,5 +11,6 @@ let package = Package(
         // Renders README screenshots with fictional demo data: swift run Screenshots
         .executableTarget(name: "Screenshots", dependencies: ["IPTVMonitorCore", "IPTVMonitorUI"]),
         .testTarget(name: "IPTVMonitorCoreTests", dependencies: ["IPTVMonitorCore"]),
+        .testTarget(name: "IPTVMonitorUITests", dependencies: ["IPTVMonitorUI", "IPTVMonitorCore"]),
     ]
 )

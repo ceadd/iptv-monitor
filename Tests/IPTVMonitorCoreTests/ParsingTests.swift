@@ -61,6 +61,17 @@ private func info(_ r: ParsedLogin) -> AccountInfo? { if case .info(let i) = r {
         }
     }
 
+    @Test func blockPageWithBracesIsBlocked() {
+        // Real block pages carry CSS/JS full of braces; they must still read as "blocked".
+        let page = """
+        <!DOCTYPE html><html><head><title>Attention Required! | Cloudflare</title>
+        <style>body{margin:0;font-family:sans-serif}.cf-error{color:#333}</style>
+        <script>window._cf_chl_opt={cvId:'3',cType:'managed'};</script></head>
+        <body><h1>Sorry, you have been blocked</h1></body></html>
+        """
+        #expect(throws: CheckError.blocked) { try XtreamParser.parse(d(page)) }
+    }
+
     @Test func garbageIsUnexpected() {
         #expect(throws: CheckError.unexpectedResponse) { try XtreamParser.parse(d("garbage")) }
         #expect(throws: CheckError.unexpectedResponse) { try XtreamParser.parse(d("{broken")) }

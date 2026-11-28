@@ -55,6 +55,16 @@ private func ok(_ cons: Int = 0, status: String = "Active") -> CheckOutcome {
         #expect(a.needsAttention)
     }
 
+    @Test func rejectedLoginStaysProblemThroughNetworkBlips() {
+        var a = Account(name: "a", url: "h", username: "u")
+        a.apply(ok(), now: t0, interval: interval)
+        a.apply(.loginRejected, now: t0 + 60, interval: interval)
+        a.apply(.failure(.timeout), now: t0 + 120, interval: interval)
+        guard case .problem = a.displayState else { Issue.record("card went back to \(a.displayState)"); return }
+        a.apply(ok(), now: t0 + 180, interval: interval)   // a definite good answer clears it
+        guard case .ok(_, nil) = a.displayState else { Issue.record("\(a.displayState)"); return }
+    }
+
     @Test func activityMergesAndSplits() {
         var a = Account(name: "a", url: "h", username: "u")
         a.apply(ok(1), now: t0, interval: interval)

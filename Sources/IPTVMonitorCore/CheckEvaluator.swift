@@ -27,7 +27,8 @@ public extension Account {
             lastError = Self.loginRejectedMessage
             failureStreak = 0
         case .failure(let err):
-            loginRejected = false
+            // Keep `loginRejected`: a network blip after a rejected login must not bring back the
+            // old "Active" data. Only a definite answer (account info or another rejection) changes it.
             lastError = err.message
             failureStreak += 1
         }
