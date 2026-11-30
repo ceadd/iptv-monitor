@@ -1,5 +1,9 @@
 import Foundation
 import Observation
+import os
+
+/// Diagnostics: `log stream --predicate 'subsystem == "com.ceadd.iptvmonitor"'`. Never logs credentials.
+let monitorLog = Logger(subsystem: "com.ceadd.iptvmonitor", category: "monitor")
 
 /// Owns the account list and runs checks on the user's interval.
 @MainActor @Observable
@@ -22,9 +26,13 @@ public final class Monitor {
         get { storedInterval }
         set {
             let v = min(Self.intervalRange.upperBound, max(Self.intervalRange.lowerBound, newValue))
+            // SwiftUI fields write the current value back (e.g. when the window appears). Treating that
+            // as a change used to push the next run 30 minutes out every time, so checks never ran.
+            guard v != storedInterval else { return }
             storedInterval = v
             defaults.set(v, forKey: Self.intervalKey)
-            if nextRunAt != nil { nextRunAt = now().addingTimeInterval(intervalSeconds) }
+            // Keep the schedule anchored to the last run, not to the moment the setting changed.
+            if nextRunAt != nil { nextRunAt = (lastRunAt ?? now()).addingTimeInterval(intervalSeconds) }
         }
     }
 
@@ -44,6 +52,7 @@ public final class Monitor {
         get { storedCheckDelay }
         set {
             let v = min(Self.checkDelayRange.upperBound, max(Self.checkDelayRange.lowerBound, newValue))
+            guard v != storedCheckDelay else { return }
             storedCheckDelay = v
             defaults.set(v, forKey: Self.checkDelayKey)
         }
@@ -53,6 +62,8 @@ public final class Monitor {
     public var attentionCount: Int { accounts.filter(\.needsAttention).count }
 
     private var storedInterval: Int
+    /// When the last full refresh finished (or the newest saved check, at launch).
+    @ObservationIgnored private var lastRunAt: Date?
     private var storedUserAgent: String
     private var storedCheckDelay: Int
     @ObservationIgnored private let store: AccountStore
@@ -88,12 +99,16 @@ public final class Monitor {
         accounts = store.load()
         if !accounts.isEmpty {
             let newest = accounts.compactMap(\.lastAttemptAt).max() ?? .distantPast
+            lastRunAt = newest
             nextRunAt = newest.addingTimeInterval(intervalSeconds)
         }
+        monitorLog.notice("start: \(self.accounts.count) accounts, interval \(self.intervalMinutes) min, next run \(String(describing: self.nextRunAt), privacy: .public)")
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                if self.isDue(at: self.now()) { await self.refreshAll() }
+                let due = self.isDue(at: self.now())
+                monitorLog.debug("tick: due=\(due) refreshing=\(self.isRefreshingAll) next=\(String(describing: self.nextRunAt), privacy: .public)")
+                if due { await self.refreshAll() }
                 try? await Task.sleep(for: .seconds(30))
             }
         }
@@ -117,12 +132,15 @@ public final class Monitor {
         guard !isRefreshingAll else { return }
         isRefreshingAll = true
         let ids = accounts.map(\.id)
+        monitorLog.notice("refresh all: \(ids.count) accounts")
         for (i, id) in ids.enumerated() {
             if i > 0 && checkDelaySeconds > 0 { try? await Task.sleep(for: .seconds(checkDelaySeconds)) }
             await checkOne(id)
         }
-        nextRunAt = now().addingTimeInterval(intervalSeconds)
+        lastRunAt = now()
+        nextRunAt = lastRunAt!.addingTimeInterval(intervalSeconds)
         isRefreshingAll = false
+        monitorLog.notice("refresh all done, next run \(String(describing: self.nextRunAt), privacy: .public)")
     }
 
     public func refresh(_ id: UUID) async {
@@ -131,19 +149,31 @@ public final class Monitor {
 
     private func checkOne(_ id: UUID) async {
         guard !checking.contains(id), let acct = accounts.first(where: { $0.id == id }) else { return }
-        guard let password = secrets.password(for: id) else {
+        // Mark as checking before any suspension point, so a manual refresh can't start a second check.
+        checking.insert(id)
+        defer { checking.remove(id) }
+        let tag = String(id.uuidString.prefix(8))
+        let (url, user) = (acct.url, acct.username)
+        let agent = acct.userAgent ?? userAgent
+
+        // Off the main thread: a Keychain access prompt must never freeze the window.
+        let secrets = self.secrets
+        guard let password = await Task.detached(operation: { secrets.password(for: id) }).value else {
+            monitorLog.error("check \(tag, privacy: .public): no password in Keychain")
             mutate(id) { $0.apply(.failure(.missingPassword), now: now(), interval: intervalSeconds) }
             return
         }
-        checking.insert(id)
-        let (url, user) = (acct.url, acct.username)
-        let agent = acct.userAgent ?? userAgent
+        monitorLog.notice("check \(tag, privacy: .public): request")
         let outcome = await checker.check(url: url, username: user, password: password, userAgent: agent)
-        checking.remove(id)
+        monitorLog.notice("check \(tag, privacy: .public): \(String(describing: outcome).prefix(80), privacy: .public)")
         // Discard results for accounts that were removed or edited while the check ran.
-        guard let current = accounts.first(where: { $0.id == id }),
-              current.url == url, current.username == user,
-              secrets.password(for: id) == password else { return }
+        guard let current = accounts.first(where: { $0.id == id }) else { return }
+        guard current.url == url, current.username == user, secrets.password(for: id) == password else {
+            // Edited mid-check ("Save & Check" while this check was running): check again with the
+            // new details instead of leaving the card on "Waiting for first check…".
+            Task { [weak self] in await self?.checkOne(id) }
+            return
+        }
         mutate(id) { $0.apply(outcome, now: now(), interval: intervalSeconds) }
     }
 
@@ -208,6 +238,9 @@ public final class Monitor {
 
     private func persist() {
         do { try store.save(accounts); saveError = nil }
-        catch { saveError = "Couldn't save accounts: \(error.localizedDescription)" }
+        catch {
+            saveError = "Couldn't save accounts: \(error.localizedDescription)"
+            monitorLog.error("save failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 }

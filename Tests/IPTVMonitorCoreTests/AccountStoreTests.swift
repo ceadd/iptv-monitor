@@ -34,6 +34,28 @@ func tempDir() -> URL {
         #expect(!names.contains("accounts.json"))
     }
 
+    @Test func cachedSecretsReadKeychainOncePerPassword() throws {
+        final class Counting: SecretStore, @unchecked Sendable {
+            var reads = 0; var values: [UUID: String] = [:]
+            func password(for id: UUID) -> String? { reads += 1; return values[id] }
+            func setPassword(_ p: String, for id: UUID) throws { values[id] = p }
+            func deletePassword(for id: UUID) { values[id] = nil }
+        }
+        let base = Counting()
+        let id = UUID()
+        try base.setPassword("pw", for: id)
+        let cached = CachedSecretStore(base: base)
+        #expect(cached.password(for: id) == "pw")
+        #expect(cached.password(for: id) == "pw")
+        #expect(cached.password(for: id) == "pw")
+        #expect(base.reads == 1)                       // the Keychain is asked only once
+        try cached.setPassword("new", for: id)
+        #expect(cached.password(for: id) == "new" && base.reads == 1)
+        cached.deletePassword(for: id)
+        #expect(cached.password(for: id) == nil)
+        #expect(base.values[id] == nil)
+    }
+
     @Test func inMemorySecrets() throws {
         let s = InMemorySecretStore()
         let id = UUID()

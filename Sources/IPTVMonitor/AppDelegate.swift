@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let monitor = Monitor(store: AccountStore(directory: AccountStore.defaultDirectory),
-                          secrets: KeychainSecretStore(), checker: XtreamClient())
+                          secrets: CachedSecretStore(base: KeychainSecretStore()), checker: XtreamClient())
     let ui = UIState()
     let updater = Updater()
     private var activity: NSObjectProtocol?
