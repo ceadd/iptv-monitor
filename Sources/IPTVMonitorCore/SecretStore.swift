@@ -64,3 +64,31 @@ public final class InMemorySecretStore: SecretStore, @unchecked Sendable {
     public func setPassword(_ password: String, for id: UUID) throws { lock.withLock { values[id] = password } }
     public func deletePassword(for id: UUID) { lock.withLock { _ = values.removeValue(forKey: id) } }
 }
+
+/// Remembers passwords after the first Keychain read, so each one is read at most once per launch.
+/// macOS can show an access prompt on a Keychain read; without this, choosing "Allow" (rather than
+/// "Always Allow") meant a prompt on every single check.
+public final class CachedSecretStore: SecretStore, @unchecked Sendable {
+    private let base: SecretStore
+    private var cache: [UUID: String] = [:]
+    private let lock = NSLock()
+
+    public init(base: SecretStore) { self.base = base }
+
+    public func password(for id: UUID) -> String? {
+        if let hit = lock.withLock({ cache[id] }) { return hit }
+        guard let value = base.password(for: id) else { return nil }
+        lock.withLock { cache[id] = value }
+        return value
+    }
+
+    public func setPassword(_ password: String, for id: UUID) throws {
+        try base.setPassword(password, for: id)
+        lock.withLock { cache[id] = password }
+    }
+
+    public func deletePassword(for id: UUID) {
+        base.deletePassword(for: id)
+        lock.withLock { _ = cache.removeValue(forKey: id) }
+    }
+}

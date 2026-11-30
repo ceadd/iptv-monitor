@@ -122,6 +122,23 @@ private func waitUntil(_ cond: () async -> Bool) async {
         #expect(m.accounts.first?.url == "h2")
     }
 
+    @Test func saveAndCheckDuringACheckRunsAgainWithNewDetails() async throws {
+        let c = FakeChecker()
+        let (m, _, _) = makeMonitor(c)
+        let id = try m.add(name: "a", url: "h1", username: "u1", password: "p", customizeLink: nil)
+        await c.hold()
+        let first = Task { await m.refresh(id) }
+        await waitUntil { await c.calls.count == 1 }
+        try m.update(id, name: "a", url: "h2", username: "u2", password: "p", customizeLink: nil)
+        await m.refresh(id)                            // what "Save & Check" does
+        await c.release()
+        await first.value
+        await waitUntil { await c.calls.count == 2 }
+        #expect(await c.calls == ["u1", "u2"])         // re-checked with the edited details
+        await waitUntil { m.accounts.first?.lastGood != nil }
+        #expect(m.accounts.first?.lastGood != nil)
+    }
+
     @Test func missingPasswordIsProblem() async throws {
         let (m, _, secrets) = makeMonitor(FakeChecker())
         let id = try m.add(name: "a", url: "h1", username: "u1", password: "p", customizeLink: nil)
@@ -179,6 +196,55 @@ private func waitUntil(_ cond: () async -> Bool) async {
         await m.refreshAll()                       // two accounts: one 1 s wait between them
         let elapsed = clock.now - t
         #expect(elapsed >= .milliseconds(950) && elapsed < .milliseconds(1800))
+    }
+
+    @Test func startChecksStaleAccountsRightAway() async throws {
+        // Accounts last checked a day ago must be re-checked as soon as the monitor starts.
+        let dir = tempDir()
+        let store = AccountStore(directory: dir)
+        let secrets = InMemorySecretStore()
+        var accts: [Account] = []
+        for i in 0..<3 {
+            var a = Account(name: "a\(i)", url: "h\(i)", username: "u\(i)")
+            a.lastAttemptAt = Date().addingTimeInterval(-86_400)
+            try secrets.setPassword("p", for: a.id)
+            accts.append(a)
+        }
+        try store.save(accts)
+        let c = FakeChecker()
+        let m = Monitor(store: store, secrets: secrets, checker: c, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        m.checkDelaySeconds = 0
+        m.start()
+        await waitUntil { await c.calls.count == 3 }
+        #expect(await c.calls == ["u0", "u1", "u2"])
+    }
+
+    @Test func writingSameIntervalDoesNotPostponeChecks() async throws {
+        // The window writes the interval back when it appears; that must not push the schedule out.
+        let dir = tempDir()
+        let store = AccountStore(directory: dir)
+        let secrets = InMemorySecretStore()
+        var a = Account(name: "a", url: "h", username: "u")
+        a.lastAttemptAt = now.addingTimeInterval(-86_400)
+        try secrets.setPassword("p", for: a.id)
+        try store.save([a])
+        let m = Monitor(store: store, secrets: secrets, checker: FakeChecker(),
+                        defaults: UserDefaults(suiteName: UUID().uuidString)!, now: { now })
+        m.start()
+        #expect(m.isDue(at: now))
+        m.intervalMinutes = m.intervalMinutes          // what the header field does on appear
+        #expect(m.isDue(at: now))                      // still overdue: checks must not be postponed
+    }
+
+    @Test func changingIntervalCountsFromLastRun() async throws {
+        let c = FakeChecker()
+        let (m, _, _) = makeMonitor(c, now: now)
+        _ = try m.add(name: "a", url: "h1", username: "u1", password: "p", customizeLink: nil)
+        await m.refreshAll()                           // last run at `now`
+        m.intervalMinutes = 60
+        #expect(m.nextRunAt == now + 60 * 60)
+        m.intervalMinutes = 5
+        #expect(m.nextRunAt == now + 5 * 60)
     }
 
     @Test func attentionCount() async throws {
