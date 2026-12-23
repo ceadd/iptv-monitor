@@ -86,7 +86,7 @@ struct UpdateBanner: View {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(Palette.accent)
                 Text("IPTV Monitor \(r.version) is available.").font(.callout.weight(.medium))
                 Spacer()
-                Button("Update…") { updater.showPrompt = true }
+                Button("Update…") { updater.presentPrompt() }
                     .buttonStyle(.borderedProminent).controlSize(.small)
             }
             .padding(.horizontal, 12).padding(.vertical, 8)

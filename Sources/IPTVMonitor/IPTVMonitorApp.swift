@@ -28,7 +28,7 @@ struct IPTVMonitorApp: App {
                 .disabled(app.updater.isBusy)
             }
             CommandGroup(replacing: .newItem) {
-                Button("Add Account…") { app.ui.form = FormTarget(accountID: nil) }
+                Button("Add Account…") { app.showMainWindow(); app.ui.form = FormTarget(accountID: nil) }
                     .keyboardShortcut("n")
                 Button("Refresh All") { Task { await app.monitor.refreshAll() } }
                     .keyboardShortcut("r")

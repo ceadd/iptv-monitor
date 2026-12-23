@@ -20,7 +20,9 @@ public struct ContentView: View {
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(Palette.errBg, in: RoundedRectangle(cornerRadius: 8))
                 }
-                if monitor.accounts.isEmpty {
+                if monitor.loadFailed {
+                    EmptyView()          // the message above explains it; "No accounts yet" would be wrong
+                } else if monitor.accounts.isEmpty {
                     emptyState
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 14, alignment: .top)],
@@ -59,7 +61,7 @@ public struct ContentView: View {
             let open = openWindow
             ui.openMainWindow = { open(id: "main") }
         }
-        .sheet(isPresented: Binding(get: { updater.showPrompt }, set: { updater.showPrompt = $0 })) {
+        .sheet(isPresented: Binding(get: { updater.showPrompt && ui.form == nil }, set: { updater.showPrompt = $0 })) {
             UpdateSheet().environment(updater)
         }
         .sheet(item: $ui.form) { target in
@@ -75,7 +77,7 @@ public struct ContentView: View {
             }
             Button("OK", role: .cancel) { monitor.clearImportNotice() }
         } message: {
-            Text("\(monitor.importedLegacyCount ?? 0) account(s) were brought over from the old IPTV Monitor, and their passwords moved into your Keychain.\n\nThe old file was renamed to \(LegacyImporter.importedFileName). It still contains passwords in plain text — you can delete it once you're happy everything came across.")
+            Text("\(monitor.importedLegacyCount ?? 0) account(s) were brought over from the old IPTV Monitor, and their passwords moved into your Keychain.\n\nThe old file was renamed to \(LegacyImporter.importedFileName). It holds your passwords in plain text for now; they're removed from it after the first check, once they've been read back from your Keychain.")
         }
     }
 

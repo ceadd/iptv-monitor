@@ -71,24 +71,30 @@ public final class InMemorySecretStore: SecretStore, @unchecked Sendable {
 public final class CachedSecretStore: SecretStore, @unchecked Sendable {
     private let base: SecretStore
     private var cache: [UUID: String] = [:]
+    /// Bumped on every change, so a slow read (waiting on a Keychain prompt) can't bring back an old password.
+    private var changes: [UUID: Int] = [:]
     private let lock = NSLock()
 
     public init(base: SecretStore) { self.base = base }
 
     public func password(for id: UUID) -> String? {
-        if let hit = lock.withLock({ cache[id] }) { return hit }
-        guard let value = base.password(for: id) else { return nil }
-        lock.withLock { cache[id] = value }
-        return value
+        let (hit, before) = lock.withLock { (cache[id], changes[id, default: 0]) }
+        if let hit { return hit }
+        let value = base.password(for: id)
+        return lock.withLock {
+            guard changes[id, default: 0] == before else { return cache[id] }
+            if let value { cache[id] = value }
+            return value
+        }
     }
 
     public func setPassword(_ password: String, for id: UUID) throws {
         try base.setPassword(password, for: id)
-        lock.withLock { cache[id] = password }
+        lock.withLock { cache[id] = password; changes[id, default: 0] += 1 }
     }
 
     public func deletePassword(for id: UUID) {
         base.deletePassword(for: id)
-        lock.withLock { _ = cache.removeValue(forKey: id) }
+        lock.withLock { cache[id] = nil; changes[id, default: 0] += 1 }
     }
 }

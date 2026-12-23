@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         startClock()
         Appearance.apply(UserDefaults.standard.string(forKey: Appearance.key) ?? "system")
+        updater.showWindow = { [weak self] in self?.showMainWindow() }
         monitor.start()
         updater.startAutomaticChecks()
         trackDockBadge()

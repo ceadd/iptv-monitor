@@ -19,7 +19,7 @@ public struct SettingsView: View {
                 Label("Version \(r.version) is available.", systemImage: "arrow.down.circle.fill")
                     .font(.caption).foregroundStyle(Palette.accent)
                 Spacer()
-                Button("Update…") { updater.showPrompt = true }.controlSize(.small)
+                Button("Update…") { updater.presentPrompt() }.controlSize(.small)
             }
         case .failed(let msg):
             Text(msg).font(.caption).foregroundStyle(Palette.bad)

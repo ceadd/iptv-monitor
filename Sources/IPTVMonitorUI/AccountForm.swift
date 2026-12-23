@@ -15,6 +15,10 @@ public struct AccountForm: View {
     @State private var agent = ""
     @State private var error: String?
     @State private var loaded = false
+    /// The saved password as read from the Keychain; nil while reading, or when there is none.
+    @State private var savedPassword: String?
+    @State private var readingPassword = false
+    @State private var saving = false
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -24,7 +28,7 @@ public struct AccountForm: View {
                 TextField("Server URL", text: $url, prompt: Text("http://host.example:8080"))
                 TextField("Username", text: $username)
                     .textContentType(.username).autocorrectionDisabled()
-                SecureField("Password", text: $password)
+                SecureField("Password", text: $password, prompt: readingPassword ? Text("Reading from your Keychain…") : nil)
                     .textContentType(.password)
                 TextField("Customize link", text: $link, prompt: Text("Optional — only if your provider gives one"))
                 TextField("User-agent", text: $agent, prompt: Text("Default: \(monitor.userAgent)"))
@@ -40,34 +44,43 @@ public struct AccountForm: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save & Check", action: save).keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                Button("Save & Check") { Task { await save() } }
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).disabled(saving)
             }
         }
         .padding(20)
         .frame(width: 520)
-        .onAppear(perform: load)
+        .task { await load() }
     }
 
-    private func load() {
+    private func load() async {
         guard !loaded else { return }
         loaded = true
         guard let id = accountID, let a = monitor.accounts.first(where: { $0.id == id }) else { return }
         name = a.name
         url = a.url
         username = a.username
-        password = monitor.password(for: id) ?? ""
         link = a.customizeLink ?? ""
         agent = a.userAgent ?? ""
+        readingPassword = true
+        savedPassword = await monitor.password(for: id)
+        readingPassword = false
+        if password.isEmpty { password = savedPassword ?? "" }   // unless something was typed meanwhile
     }
 
-    private func save() {
+    private func save() async {
+        guard !saving else { return }
+        saving = true
+        defer { saving = false }
         let u = url.trimmingCharacters(in: .whitespacesAndNewlines)
         let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !u.isEmpty, !user.isEmpty, !password.isEmpty else {
+        // Not changed, or the saved one is still being read: keep what's in the Keychain.
+        let keepPassword = accountID != nil && (password.isEmpty ? readingPassword : password == savedPassword)
+        guard !u.isEmpty, !user.isEmpty, keepPassword || !password.isEmpty else {
             error = "Server URL, username and password are required."
             return
         }
-        guard !URLBuilder.candidateBases(u).isEmpty, URLBuilder.loginURL(base: URLBuilder.candidateBases(u)[0], username: "x", password: "x") != nil else {
+        guard let base = URLBuilder.candidateBases(u).first, URLBuilder.loginURL(base: base, username: "x", password: "x") != nil else {
             error = "The server URL doesn't look valid."
             return
         }
@@ -80,13 +93,15 @@ public struct AccountForm: View {
         do {
             let id: UUID
             if let existing = accountID {
-                try monitor.update(existing, name: name, url: u, username: user, password: password, customizeLink: normalized, userAgent: agent)
+                try await monitor.update(existing, name: name, url: u, username: user, password: keepPassword ? nil : password, customizeLink: normalized, userAgent: agent)
                 id = existing
             } else {
                 id = try monitor.add(name: name, url: u, username: user, password: password, customizeLink: normalized, userAgent: agent)
             }
             dismiss()
             Task { await monitor.refresh(id) }
+        } catch let e as MonitorError {
+            self.error = e.localizedDescription
         } catch {
             self.error = "Couldn't save the password to your Keychain: \(error)"
         }

@@ -32,14 +32,17 @@ struct LenientValue: Decodable {
     var intValue: Int? {
         switch raw {
         case let i as Int: return i
-        case let d as Double: return Int(d)
+        case let d as Double: return Self.int(d)
         case let b as Bool: return b ? 1 : 0
         case let s as String:
             let t = s.trimmingCharacters(in: .whitespaces)
-            return Int(t) ?? Double(t).map { Int($0) }
+            return Int(t) ?? Double(t).flatMap(Self.int)
         default: return nil
         }
     }
+
+    /// `Int(_: Double)` crashes on NaN, infinity and out-of-range values, and servers can send those.
+    private static func int(_ d: Double) -> Int? { Int(exactly: d.rounded(.towardZero)) }
 
     var boolValue: Bool {
         switch raw {
@@ -52,13 +55,22 @@ struct LenientValue: Decodable {
 
 private struct LoginEnvelope: Decodable {
     let userInfo: [String: LenientValue]?
+    /// A non-empty reply without any `user_info`, such as {"message":"Server under maintenance"}.
+    let isUnrelated: Bool
 
-    enum CodingKeys: String, CodingKey { case userInfo = "user_info" }
+    private struct Key: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
 
     init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let c = try decoder.container(keyedBy: Key.self)
+        let key = Key(stringValue: "user_info")
+        isUnrelated = !c.allKeys.isEmpty && !c.contains(key)
         // user_info may be an object, an empty array, or missing.
-        userInfo = try? c.decodeIfPresent([String: LenientValue].self, forKey: .userInfo)
+        userInfo = try? c.decodeIfPresent([String: LenientValue].self, forKey: key)
     }
 }
 
@@ -81,6 +93,7 @@ public enum XtreamParser {
         do { envelope = try JSONDecoder().decode(LoginEnvelope.self, from: json) }
         catch { throw notAccountData }
 
+        if envelope.isUnrelated { throw .unexpectedResponse }
         guard let ui = envelope.userInfo, !ui.isEmpty else { return .rejected }
         let auth = ui["auth"]?.intValue
         if auth == 0 { return .rejected }
@@ -90,16 +103,42 @@ public enum XtreamParser {
             guard auth == 1 else { return .rejected }
             status = "Active"
         }
-        var expires: Date?
-        if let e = ui["exp_date"]?.intValue, e > 0 {
-            expires = Date(timeIntervalSince1970: TimeInterval(e))
-        }
+        let (expires, expiryUnknown) = expiry(ui["exp_date"])
         return .info(AccountInfo(
             status: status,
             expiresAt: expires,
             activeConnections: ui["active_cons"]?.intValue,
             maxConnections: ui["max_connections"]?.intValue,
             isTrial: ui["is_trial"]?.boolValue ?? false,
-            createdAt: (ui["created_at"]?.intValue).flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil }))
+            createdAt: ui["created_at"].flatMap(date),
+            expiryUnknown: expiryUnknown ? true : nil))
+    }
+
+    /// Missing, empty, "null", zero and negative all mean "unlimited". Anything else that can't be read is unknown.
+    private static func expiry(_ v: LenientValue?) -> (Date?, unknown: Bool) {
+        guard let v, let text = v.stringValue?.trimmingCharacters(in: .whitespaces),
+              !text.isEmpty, text.lowercased() != "null" else { return (nil, false) }
+        if let n = v.intValue, n <= 0 { return (nil, false) }
+        let d = date(v)
+        return (d, d == nil)
+    }
+
+    private static let lastSensibleSecond = 253_402_300_799   // end of year 9999
+
+    /// Unix seconds, or a UTC "2027-01-31" / "2027-01-31 12:00:00" text date.
+    private static func date(_ v: LenientValue) -> Date? {
+        if let n = v.intValue {
+            return n > 0 && n <= lastSensibleSecond ? Date(timeIntervalSince1970: TimeInterval(n)) : nil
+        }
+        guard let text = v.stringValue?.trimmingCharacters(in: .whitespaces) else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.isLenient = false
+        for format in ["yyyy-MM-dd", "yyyy-MM-dd HH:mm:ss"] {
+            f.dateFormat = format
+            if let d = f.date(from: text), d.timeIntervalSince1970 > 0 { return d }
+        }
+        return nil
     }
 }

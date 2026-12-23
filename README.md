@@ -135,8 +135,8 @@ treats it as a new app. Click **Always Allow**.
 
 **Moving from the old browser-based IPTV Monitor?** Your accounts are imported automatically the
 first time you open the app. The old data file is renamed to
-`iptv_monitor_data.imported.json`. It still holds plain-text passwords, so delete it once you've
-checked everything came across.
+`iptv_monitor_data.imported.json`, and the plain-text passwords in it are removed once the app has
+read them back from your Keychain.
 
 ## Contributing
 

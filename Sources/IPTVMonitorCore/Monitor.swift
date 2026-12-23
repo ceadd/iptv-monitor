@@ -5,6 +5,13 @@ import os
 /// Diagnostics: `log stream --predicate 'subsystem == "com.ceadd.iptvmonitor"'`. Never logs credentials.
 let monitorLog = Logger(subsystem: "com.ceadd.iptvmonitor", category: "monitor")
 
+public enum MonitorError: Error, LocalizedError {
+    case accountsUnreadable
+    public var errorDescription: String? {
+        "Your saved accounts couldn't be read, so nothing will be changed or saved. Check the permissions of accounts.json in the data folder (Settings › Show in Finder). The app keeps trying."
+    }
+}
+
 /// Owns the account list and runs checks on the user's interval.
 @MainActor @Observable
 public final class Monitor {
@@ -21,6 +28,8 @@ public final class Monitor {
     public private(set) var nextRunAt: Date?
     public private(set) var importedLegacyCount: Int?
     public private(set) var saveError: String?
+    /// The saved accounts exist but couldn't be read. Nothing is saved until they can be.
+    public private(set) var loadFailed = false
 
     public var intervalMinutes: Int {
         get { storedInterval }
@@ -72,6 +81,9 @@ public final class Monitor {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var oldPasswordsHandled = false
+    /// How soon to try again when the Mac was offline.
+    static let offlineRetry: TimeInterval = 60
 
     public init(store: AccountStore, secrets: SecretStore, checker: AccountChecker,
                 defaults: UserDefaults = .standard,
@@ -96,21 +108,33 @@ public final class Monitor {
     public func start() {
         guard loop == nil else { return }
         importedLegacyCount = try? LegacyImporter.importIfNeeded(directory: store.directory, secrets: secrets)
-        accounts = store.load()
-        if !accounts.isEmpty {
-            let newest = accounts.compactMap(\.lastAttemptAt).max() ?? .distantPast
-            lastRunAt = newest
-            nextRunAt = newest.addingTimeInterval(intervalSeconds)
-        }
+        loadAccounts()
         monitorLog.notice("start: \(self.accounts.count) accounts, interval \(self.intervalMinutes) min, next run \(String(describing: self.nextRunAt), privacy: .public)")
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
+                if self.loadFailed { self.loadAccounts() }
                 let due = self.isDue(at: self.now())
                 monitorLog.debug("tick: due=\(due) refreshing=\(self.isRefreshingAll) next=\(String(describing: self.nextRunAt), privacy: .public)")
                 if due { await self.refreshAll() }
                 try? await Task.sleep(for: .seconds(30))
             }
+        }
+    }
+
+    private func loadAccounts() {
+        do { accounts = try store.load() }
+        catch {
+            loadFailed = true
+            saveError = MonitorError.accountsUnreadable.errorDescription
+            monitorLog.error("load failed: \((error as NSError).code)")
+            return
+        }
+        if loadFailed { loadFailed = false; saveError = nil }
+        if !accounts.isEmpty {
+            let newest = accounts.compactMap(\.lastAttemptAt).max() ?? .distantPast
+            lastRunAt = newest
+            nextRunAt = newest.addingTimeInterval(intervalSeconds)
         }
     }
 
@@ -132,14 +156,22 @@ public final class Monitor {
         guard !isRefreshingAll else { return }
         isRefreshingAll = true
         let ids = accounts.map(\.id)
+        var offline = false
         monitorLog.notice("refresh all: \(ids.count) accounts")
         for (i, id) in ids.enumerated() {
             if i > 0 && checkDelaySeconds > 0 { try? await Task.sleep(for: .seconds(checkDelaySeconds)) }
-            await checkOne(id)
+            if await checkOne(id) == .failure(.offline) {
+                // No connection: the rest would only fail the same way. Try again soon instead.
+                offline = true
+                for rest in ids.dropFirst(i + 1) { mutate(rest) { $0.apply(.failure(.offline), now: now(), interval: intervalSeconds) } }
+                break
+            }
         }
-        lastRunAt = now()
-        nextRunAt = lastRunAt!.addingTimeInterval(intervalSeconds)
+        let finished = now()
+        lastRunAt = finished
+        nextRunAt = accounts.isEmpty ? nil : finished.addingTimeInterval(offline ? min(Self.offlineRetry, intervalSeconds) : intervalSeconds)
         isRefreshingAll = false
+        await removeOldPlainTextPasswords()
         monitorLog.notice("refresh all done, next run \(String(describing: self.nextRunAt), privacy: .public)")
     }
 
@@ -147,8 +179,22 @@ public final class Monitor {
         await checkOne(id)
     }
 
-    private func checkOne(_ id: UUID) async {
-        guard !checking.contains(id), let acct = accounts.first(where: { $0.id == id }) else { return }
+    /// The old app's renamed data file holds passwords in plain text. Once every account's password
+    /// has been read back from the Keychain, that copy isn't needed.
+    private func removeOldPlainTextPasswords() async {
+        guard !oldPasswordsHandled, !loadFailed, !accounts.isEmpty else { return }
+        let ids = accounts.map(\.id), secrets = self.secrets, directory = store.directory
+        oldPasswordsHandled = await Task.detached {
+            guard FileManager.default.fileExists(atPath: directory.appendingPathComponent(LegacyImporter.importedFileName).path) else { return true }
+            guard ids.allSatisfy({ secrets.password(for: $0)?.isEmpty == false }) else { return false }
+            return (try? LegacyImporter.removePasswords(directory: directory)) != nil
+        }.value
+    }
+
+    /// Returns the outcome that was applied, or nil if none was.
+    @discardableResult
+    private func checkOne(_ id: UUID) async -> CheckOutcome? {
+        guard !checking.contains(id), let acct = accounts.first(where: { $0.id == id }) else { return nil }
         // Mark as checking before any suspension point, so a manual refresh can't start a second check.
         checking.insert(id)
         defer { checking.remove(id) }
@@ -161,20 +207,22 @@ public final class Monitor {
         guard let password = await Task.detached(operation: { secrets.password(for: id) }).value else {
             monitorLog.error("check \(tag, privacy: .public): no password in Keychain")
             mutate(id) { $0.apply(.failure(.missingPassword), now: now(), interval: intervalSeconds) }
-            return
+            return .failure(.missingPassword)
         }
         monitorLog.notice("check \(tag, privacy: .public): request")
         let outcome = await checker.check(url: url, username: user, password: password, userAgent: agent)
         monitorLog.notice("check \(tag, privacy: .public): \(String(describing: outcome).prefix(80), privacy: .public)")
         // Discard results for accounts that were removed or edited while the check ran.
-        guard let current = accounts.first(where: { $0.id == id }) else { return }
-        guard current.url == url, current.username == user, secrets.password(for: id) == password else {
+        guard let current = accounts.first(where: { $0.id == id }) else { return nil }
+        guard current.url == url, current.username == user, current.userAgent == acct.userAgent,
+              secrets.password(for: id) == password else {
             // Edited mid-check ("Save & Check" while this check was running): check again with the
             // new details instead of leaving the card on "Waiting for first check…".
             Task { [weak self] in await self?.checkOne(id) }
-            return
+            return nil
         }
         mutate(id) { $0.apply(outcome, now: now(), interval: intervalSeconds) }
+        return outcome
     }
 
     // MARK: Editing
@@ -182,6 +230,7 @@ public final class Monitor {
     @discardableResult
     public func add(name: String, url: String, username: String, password: String, customizeLink: String?,
                     userAgent: String? = nil) throws -> UUID {
+        guard !loadFailed else { throw MonitorError.accountsUnreadable }
         let a = Account(name: Self.displayName(name, url: url), url: url.trimmingCharacters(in: .whitespacesAndNewlines),
                         username: username.trimmingCharacters(in: .whitespacesAndNewlines), customizeLink: customizeLink,
                         userAgent: Self.cleanAgent(userAgent))
@@ -192,13 +241,21 @@ public final class Monitor {
         return a.id
     }
 
-    public func update(_ id: UUID, name: String, url: String, username: String, password: String, customizeLink: String?,
-                       userAgent: String? = nil) throws {
-        guard let a = accounts.first(where: { $0.id == id }) else { return }
+    /// `password` nil keeps the saved one. The Keychain is written off the main thread: macOS may ask for permission.
+    public func update(_ id: UUID, name: String, url: String, username: String, password: String?, customizeLink: String?,
+                       userAgent: String? = nil) async throws {
+        guard accounts.contains(where: { $0.id == id }) else { return }
+        if let password {
+            let secrets = self.secrets
+            try await Task.detached { try secrets.setPassword(password, for: id) }.value
+        }
+        guard let a = accounts.first(where: { $0.id == id }) else {   // removed while the Keychain was busy
+            secrets.deletePassword(for: id)
+            return
+        }
         let url = url.trimmingCharacters(in: .whitespacesAndNewlines)
         let username = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        let credsChanged = a.url != url || a.username != username || secrets.password(for: id) != password
-        if secrets.password(for: id) != password { try secrets.setPassword(password, for: id) }
+        let credsChanged = a.url != url || a.username != username || password != nil
         mutate(id) {
             $0.name = Self.displayName(name, url: url)
             $0.url = url
@@ -216,7 +273,11 @@ public final class Monitor {
         persist()
     }
 
-    public func password(for id: UUID) -> String? { secrets.password(for: id) }
+    /// Reads off the main thread, so a Keychain prompt can't freeze the window.
+    public func password(for id: UUID) async -> String? {
+        let secrets = self.secrets
+        return await Task.detached { secrets.password(for: id) }.value
+    }
 
     // MARK: Helpers
 
@@ -237,6 +298,7 @@ public final class Monitor {
     }
 
     private func persist() {
+        guard !loadFailed else { return }   // never save over accounts that couldn't be read
         do { try store.save(accounts); saveError = nil }
         catch {
             saveError = "Couldn't save accounts: \(error.localizedDescription)"

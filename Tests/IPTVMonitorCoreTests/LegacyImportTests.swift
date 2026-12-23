@@ -20,7 +20,7 @@ private let legacyJSON = """
         let n = try LegacyImporter.importIfNeeded(directory: dir, secrets: secrets)
         #expect(n == 2)
 
-        let accts = AccountStore(directory: dir).load()
+        let accts = try AccountStore(directory: dir).load()
         #expect(accts.map(\.name) == ["Nova", "Dream"])
         #expect(accts[0].url == "https://t1.example:443" && accts[0].username == "u1")
         #expect(accts[0].customizeLink == "https://shop.example")

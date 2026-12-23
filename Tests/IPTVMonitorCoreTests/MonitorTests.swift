@@ -45,7 +45,7 @@ private func waitUntil(_ cond: () async -> Bool) async {
         let (m, store, secrets) = makeMonitor(FakeChecker())
         let id = try m.add(name: "  ", url: "http://host.tv:8080", username: "u", password: "p", customizeLink: nil)
         #expect(m.accounts.first?.name == "host.tv:8080")
-        #expect(store.load().map(\.id) == [id])
+        #expect(try store.load().map(\.id) == [id])
         #expect(secrets.password(for: id) == "p")
     }
 
@@ -104,7 +104,7 @@ private func waitUntil(_ cond: () async -> Bool) async {
         await c.release()
         await t.value
         #expect(m.accounts.isEmpty)
-        #expect(store.load().isEmpty)
+        #expect(try store.load().isEmpty)
         #expect(secrets.password(for: id) == nil)
     }
 
@@ -115,7 +115,7 @@ private func waitUntil(_ cond: () async -> Bool) async {
         await c.hold()
         let t = Task { await m.refresh(id) }
         await waitUntil { await c.calls.count == 1 }
-        try m.update(id, name: "a", url: "h2", username: "u1", password: "p", customizeLink: nil)
+        try await m.update(id, name: "a", url: "h2", username: "u1", password: "p", customizeLink: nil)
         await c.release()
         await t.value
         #expect(m.accounts.first?.lastGood == nil)
@@ -129,7 +129,7 @@ private func waitUntil(_ cond: () async -> Bool) async {
         await c.hold()
         let first = Task { await m.refresh(id) }
         await waitUntil { await c.calls.count == 1 }
-        try m.update(id, name: "a", url: "h2", username: "u2", password: "p", customizeLink: nil)
+        try await m.update(id, name: "a", url: "h2", username: "u2", password: "p", customizeLink: nil)
         await m.refresh(id)                            // what "Save & Check" does
         await c.release()
         await first.value
@@ -155,10 +155,10 @@ private func waitUntil(_ cond: () async -> Bool) async {
         let b = try m.add(name: "b", url: "h2", username: "u2", password: "p", customizeLink: nil, userAgent: "  MyPlayer/1.0 ")
         await m.refreshAll()
         #expect(await c.agents == ["VLC/3.0.21 LibVLC/3.0.21", "MyPlayer/1.0"])
-        #expect(store.load().first { $0.id == b }?.userAgent == "MyPlayer/1.0")
+        #expect(try store.load().first { $0.id == b }?.userAgent == "MyPlayer/1.0")
 
         m.userAgent = "Custom/2"
-        try m.update(b, name: "b", url: "h2", username: "u2", password: "p", customizeLink: nil, userAgent: "")
+        try await m.update(b, name: "b", url: "h2", username: "u2", password: "p", customizeLink: nil, userAgent: "")
         await m.refreshAll()
         #expect(await c.agents.suffix(2) == ["Custom/2", "Custom/2"])
         #expect(m.accounts.first { $0.id == b }?.userAgent == nil)

@@ -124,4 +124,17 @@ private func isInfo(_ o: CheckOutcome) -> Bool { if case .info = o { return true
         StubURLProtocol.reset([])
         #expect(await makeClient().check(url: "  ", username: "u", password: "p") == .failure(.invalidURL))
     }
+
+    @Test func hugeReplyIsCutOff() async {
+        let body = #"{"user_info":{"auth":1,"status":"Active","x":""# + String(repeating: "a", count: 3 << 20) + #""}}"#
+        StubURLProtocol.reset([.response(200, body)])
+        #expect(await makeClient().check(url: "http://h.tv", username: "u", password: "p") == .failure(.unexpectedResponse))
+        #expect(StubURLProtocol.count == 1)
+    }
+
+    @Test func offlineIsReportedWithoutTryingHTTPS() async {
+        StubURLProtocol.reset(Array(repeating: .error(.notConnectedToInternet), count: 6))
+        #expect(await makeClient().check(url: "h.tv", username: "u", password: "p") == .failure(.offline))
+        #expect(StubURLProtocol.count == 3)
+    }
 }

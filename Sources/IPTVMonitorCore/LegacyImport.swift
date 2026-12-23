@@ -61,4 +61,20 @@ public enum LegacyImporter {
         try FileManager.default.moveItem(at: legacyURL, to: importedURL)
         return accounts.count
     }
+
+    /// Removes the plain-text passwords from the renamed old file, keeping everything else in it.
+    /// Call only once the passwords are known to be in the Keychain. Returns true if it changed the file.
+    /// Does nothing if a damaged account list was ever set aside: this file may then be the only full copy.
+    @discardableResult
+    static func removePasswords(directory: URL) throws -> Bool {
+        let url = directory.appendingPathComponent(importedFileName)
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        guard names.contains(importedFileName), !names.contains(where: { $0.hasPrefix("accounts.corrupt-") }),
+              var entries = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]],
+              entries.contains(where: { $0["pass"] != nil }) else { return false }
+        for i in entries.indices { entries[i]["pass"] = nil }
+        try JSONSerialization.data(withJSONObject: entries, options: [.prettyPrinted, .sortedKeys]).write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        return true
+    }
 }

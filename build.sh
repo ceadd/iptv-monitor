@@ -22,8 +22,8 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 echo "→ Signing (ad-hoc)"
-# Designated requirement = bundle identifier (not the per-build hash ad-hoc signing uses by default),
-# so a Keychain "Always Allow" keeps working across updates instead of prompting after every one.
+# Designated requirement = bundle identifier (not the per-build hash ad-hoc signing uses by default).
+# The Keychain still asks again after each update: only a paid Apple Developer ID avoids that.
 codesign --force --deep --options runtime --timestamp=none -s - \
   -r='designated => identifier "com.ceadd.iptvmonitor"' "$APP"
 codesign --verify --strict "$APP"

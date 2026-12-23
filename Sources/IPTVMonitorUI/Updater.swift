@@ -23,6 +23,14 @@ public final class Updater {
     public private(set) var lastChecked: Date?
     /// Drives the "update available" dialog.
     public var showPrompt = false
+    /// Brings the main window up; the dialog is attached to it, so it can't show while that's closed.
+    @ObservationIgnored public var showWindow: (() -> Void)?
+
+    /// Shows the update dialog because the user asked for it.
+    public func presentPrompt() {
+        showWindow?()
+        showPrompt = true
+    }
 
     public var autoCheck: Bool {
         get { storedAutoCheck }
@@ -89,7 +97,8 @@ public final class Updater {
             if UpdateCheck.isNewer(latest.version, than: currentVersion) {
                 state = .available(latest)
                 // Automatic checks pop the dialog once per version; the banner stays either way.
-                if userInitiated || defaults.string(forKey: Self.dismissedKey) != latest.version { showPrompt = true }
+                if userInitiated { presentPrompt() }
+                else if defaults.string(forKey: Self.dismissedKey) != latest.version { showPrompt = true }
             } else {
                 state = .upToDate
             }
@@ -127,20 +136,30 @@ public final class Updater {
             let (tmp, resp) = try await URLSession.shared.download(for: req)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 200
             note("download finished HTTP \(code)")
-            guard code == 200 else { throw UpdateError.badResponse(code) }
+            let staging: URL
+            do {
+                guard code == 200 else { throw UpdateError.badResponse(code) }
+                staging = try UpdateInstaller.stagingDirectory(near: current)
+            } catch {
+                try? FileManager.default.removeItem(at: tmp)
+                throw error
+            }
+            // Whatever happens from here on, leave no download behind.
+            defer {
+                try? FileManager.default.removeItem(at: tmp)
+                try? FileManager.default.removeItem(at: staging)
+            }
 
             state = .installing(release)
-            let (staging, newApp) = try await Task.detached {
-                let staging = try UpdateInstaller.stagingDirectory(near: current)
+            let newApp = try await Task.detached {
                 let zip = staging.appendingPathComponent("update.zip")
                 try FileManager.default.moveItem(at: tmp, to: zip)
                 let app = try UpdateInstaller.extract(zip: zip, expectedVersion: release.version, into: staging)
                 try UpdateInstaller.verifySignature(app)
                 UpdateInstaller.clearQuarantine(app)
-                return (staging, app)
+                return app
             }.value
             note("extracted + verified \(newApp.path)")
-            defer { try? FileManager.default.removeItem(at: staging) }
             do {
                 try UpdateInstaller.replace(appAt: current, with: newApp)
             } catch {

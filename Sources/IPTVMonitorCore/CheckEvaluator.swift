@@ -14,14 +14,20 @@ public extension Account {
     static let maxSessions = 10
 
     mutating func apply(_ outcome: CheckOutcome, now: Date, interval: TimeInterval) {
+        if outcome == .failure(.offline) {
+            // Says nothing about the account: keep its state (and "last checked" time) and just mention it.
+            if failureStreak == 0 && !loginRejected { lastError = CheckError.offline.message }
+            return
+        }
         lastAttemptAt = now
         switch outcome {
         case .info(let info, let ms):
+            let sawIdle = lastGood?.info.activeConnections == 0
             lastGood = Snapshot(info: info, latencyMs: ms, checkedAt: now)
             lastError = nil
             loginRejected = false
             failureStreak = 0
-            recordActivity(info.activeConnections, now: now, interval: interval)
+            recordActivity(info.activeConnections, now: now, interval: interval, sawIdle: sawIdle)
         case .loginRejected:
             loginRejected = true
             lastError = Self.loginRejectedMessage
@@ -37,7 +43,7 @@ public extension Account {
     var displayState: DisplayState {
         if loginRejected { return .problem(lastError ?? Self.loginRejectedMessage) }
         if let good = lastGood {
-            if failureStreak == 0 { return .ok(good, warning: nil) }
+            if failureStreak == 0 { return .ok(good, warning: lastError) }
             if failureStreak < Self.failuresBeforeProblem {
                 return .ok(good, warning: "Last check failed: \(lastError ?? "unknown error") · retrying")
             }
@@ -64,9 +70,10 @@ public extension Account {
     }
 
     /// Consecutive in-use checks merge into one session (tolerating a couple of missed checks).
-    private mutating func recordActivity(_ cons: Int?, now: Date, interval: TimeInterval) {
+    /// A check that saw the account idle ends the session.
+    private mutating func recordActivity(_ cons: Int?, now: Date, interval: TimeInterval, sawIdle: Bool) {
         guard let cons, cons > 0 else { return }
-        if var cur = sessions.first, now.timeIntervalSince(cur.end) <= interval * 2.5 {
+        if !sawIdle, var cur = sessions.first, now.timeIntervalSince(cur.end) <= interval * 2.5 {
             cur.end = now
             cur.peak = max(cur.peak, cons)
             sessions[0] = cur

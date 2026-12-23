@@ -7,12 +7,19 @@ public enum URLBuilder {
         for pattern in ["/player_api\\.php.*$", "/get\\.php.*$"] {
             base = base.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
         }
+        if let end = base.firstIndex(where: { $0 == "?" || $0 == "#" }) { base = String(base[..<end]) }
         while base.hasSuffix("/") { base.removeLast() }
-        guard !base.isEmpty else { return [] }
+        guard !base.isEmpty, base.range(of: "^https?:$", options: [.regularExpression, .caseInsensitive]) == nil else { return [] }
         if base.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil {
-            return [base]
+            return [base].filter(isUsable)
         }
-        return ["http://" + base, "https://" + base]
+        if base.contains("://") { return [] }   // ftp://, rtmp://, …
+        return ["http://" + base, "https://" + base].filter(isUsable)
+    }
+
+    private static func isUsable(_ base: String) -> Bool {
+        guard let c = URLComponents(string: base), let host = c.host, !host.isEmpty else { return false }
+        return c.port.map { (1...65535).contains($0) } ?? true
     }
 
     private static let queryAllowed: CharacterSet = {

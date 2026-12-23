@@ -3,15 +3,19 @@ import Foundation
 /// What a panel reports about an account.
 public struct AccountInfo: Codable, Equatable, Sendable {
     public var status: String
-    /// `nil` means unlimited.
+    /// `nil` means unlimited, unless `expiryUnknown` is set.
     public var expiresAt: Date?
     public var activeConnections: Int?
     public var maxConnections: Int?
     public var isTrial: Bool
     public var createdAt: Date?
+    /// The server sent an expiry date that couldn't be read. Optional so older saved files still load.
+    public var expiryUnknown: Bool?
 
     public init(status: String, expiresAt: Date? = nil, activeConnections: Int? = nil,
-                maxConnections: Int? = nil, isTrial: Bool = false, createdAt: Date? = nil) {
+                maxConnections: Int? = nil, isTrial: Bool = false, createdAt: Date? = nil,
+                expiryUnknown: Bool? = nil) {
+        self.expiryUnknown = expiryUnknown
         self.createdAt = createdAt
         self.status = status
         self.expiresAt = expiresAt
@@ -93,6 +97,8 @@ public enum CheckError: Error, Equatable, Sendable {
     case http(Int)
     case unexpectedResponse
     case missingPassword
+    /// This Mac has no network connection, so nothing is known about the server.
+    case offline
 
     public var message: String {
         switch self {
@@ -105,6 +111,7 @@ public enum CheckError: Error, Equatable, Sendable {
         case .http(let code): return "The server returned an error (HTTP \(code))."
         case .unexpectedResponse: return "The server answered, but not with account data."
         case .missingPassword: return "Password missing from the Keychain — click Edit and re-enter it."
+        case .offline: return "You're offline — this account will be checked when you're connected again."
         }
     }
 

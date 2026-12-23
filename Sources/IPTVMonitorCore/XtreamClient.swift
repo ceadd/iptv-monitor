@@ -32,6 +32,8 @@ private final class TrustAllDelegate: NSObject, URLSessionDelegate, Sendable {
 public final class XtreamClient: AccountChecker {
     private let session: URLSession
     private let retryDelays: [Duration]
+    /// Login replies are a few KB. Anything past this isn't one, so stop reading instead of filling memory.
+    static let maxReplyBytes = 1 << 20
 
     public init(configuration: URLSessionConfiguration = .ephemeral,
                 retryDelays: [Duration] = [.seconds(2), .seconds(5)]) {
@@ -90,10 +92,18 @@ public final class XtreamClient: AccountChecker {
 
         let clock = ContinuousClock()
         let start = clock.now
-        let data: Data
+        var data = Data()
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: req)
+            let (bytes, resp) = try await session.bytes(for: req)
+            defer { bytes.task.cancel() }
+            response = resp
+            if (200..<300).contains((resp as? HTTPURLResponse)?.statusCode ?? 200) {
+                for try await byte in bytes {
+                    data.append(byte)
+                    if data.count >= Self.maxReplyBytes { break }
+                }
+            }
         } catch let e as URLError {
             return .retryable(Self.map(e))
         } catch {
@@ -123,6 +133,7 @@ public final class XtreamClient: AccountChecker {
         switch e.code {
         case .cannotFindHost, .dnsLookupFailed: return .dnsFailure
         case .timedOut: return .timeout
+        case .notConnectedToInternet: return .offline
         case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
              .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot, .clientCertificateRejected,
              .clientCertificateRequired: return .tlsFailure

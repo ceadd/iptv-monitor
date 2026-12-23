@@ -28,4 +28,15 @@ private let newer = ReleaseInfo(version: "99.0.0", notes: "", pageURL: URL(strin
         await u.check(userInitiated: true)
         guard case .failed = u.state else { Issue.record("\(u.state)"); return }
     }
+
+    @Test func askingForAnUpdateOpensTheWindow() async {
+        let script = Script([.success(newer), .success(newer)])
+        let u = Updater(defaults: UserDefaults(suiteName: UUID().uuidString)!, fetch: { try await script.next() })
+        var opened = 0
+        u.showWindow = { opened += 1 }
+        await u.check(userInitiated: false)          // in the background: don't pop the window up
+        #expect(opened == 0 && u.showPrompt)
+        await u.check(userInitiated: true)
+        #expect(opened == 1 && u.showPrompt)
+    }
 }

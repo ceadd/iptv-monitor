@@ -94,7 +94,7 @@ public struct AccountCard: View {
     @ViewBuilder private func content(now: Date) -> some View {
         switch account.displayState {
         case .notChecked:
-            kv("Status", Text("Waiting for first check…"))
+            kv("Status", Text(account.lastError ?? "Waiting for first check…"))
         case .problem(let msg):
             errorBox(msg)
         case .ok(let s, let warning):
@@ -109,7 +109,7 @@ public struct AccountCard: View {
     private func stats(_ s: Snapshot, now: Date) -> some View {
         let i = s.info
         let dl = Formatting.daysLeft(i.expiresAt, now: now)
-        let expColor: Color? = dl == nil ? Palette.good : dl! < 0 ? Palette.bad : dl! <= 14 ? Palette.warn : nil
+        let expColor: Color? = i.expiryUnknown == true ? nil : dl == nil ? Palette.good : dl! < 0 ? Palette.bad : dl! <= 14 ? Palette.warn : nil
         let active = i.activeConnections
         let inUse = (active ?? 0) > 0
         let consText = active.map { $0 > 0 ? "\($0) in use" : "0 · free" } ?? "?"
@@ -121,7 +121,7 @@ public struct AccountCard: View {
 
         return Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 10) {
             GridRow {
-                kv("Expires", Text(Formatting.expiryText(i.expiresAt, now: now)), color: expColor)
+                kv("Expires", Text(i.expiryUnknown == true ? "Unknown" : Formatting.expiryText(i.expiresAt, now: now)), color: expColor)
                 kv("Created", Text(i.createdAt.map(Formatting.date) ?? "—"))
             }
             GridRow {
