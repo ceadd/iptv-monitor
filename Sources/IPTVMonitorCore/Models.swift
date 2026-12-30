@@ -99,6 +99,10 @@ public enum CheckError: Error, Equatable, Sendable {
     case missingPassword
     /// This Mac has no network connection, so nothing is known about the server.
     case offline
+    /// The Mac is online, but macOS says this one server can't be reached from it.
+    case unreachable
+    /// macOS is asking for permission to read the password, and nobody has answered yet.
+    case waitingForKeychain
 
     public var message: String {
         switch self {
@@ -111,6 +115,8 @@ public enum CheckError: Error, Equatable, Sendable {
         case .http(let code): return "The server returned an error (HTTP \(code))."
         case .unexpectedResponse: return "The server answered, but not with account data."
         case .missingPassword: return "Password missing from the Keychain — click Edit and re-enter it."
+        case .unreachable: return "This Mac can't reach the server. If it's on your own network, allow IPTV Monitor in System Settings › Privacy & Security › Local Network."
+        case .waitingForKeychain: return "Waiting for you to answer the macOS Keychain prompt — this account will be checked right after."
         case .offline: return "You're offline — this account will be checked when you're connected again."
         }
     }

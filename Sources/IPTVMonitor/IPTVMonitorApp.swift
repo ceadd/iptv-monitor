@@ -48,13 +48,20 @@ struct IPTVMonitorApp: App {
         let a = NSAlert()
         a.messageText = "You're up to date"
         a.informativeText = "IPTV Monitor \(AppInfo.version) is the latest version."
-        a.runModal()
+        show(a)
     }
     static func failed(_ msg: String) {
         let a = NSAlert()
         a.alertStyle = .warning
         a.messageText = "Couldn't check for updates"
         a.informativeText = msg
-        a.runModal()
+        show(a)
+    }
+
+    /// Run from the run loop, not straight from a task: an open alert would hold up every other task,
+    /// including the account checks, until it's closed.
+    private static func show(_ a: NSAlert) {
+        a.window.preventsApplicationTerminationWhenModal = false
+        RunLoop.main.perform { MainActor.assumeIsolated { _ = a.runModal() } }
     }
 }

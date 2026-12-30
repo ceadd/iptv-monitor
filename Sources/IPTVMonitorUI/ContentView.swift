@@ -20,6 +20,7 @@ public struct ContentView: View {
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(Palette.errBg, in: RoundedRectangle(cornerRadius: 8))
                 }
+                if let r = monitor.recovery { recoveryNotice(r) }
                 if monitor.loadFailed {
                     EmptyView()          // the message above explains it; "No accounts yet" would be wrong
                 } else if monitor.accounts.isEmpty {
@@ -105,6 +106,24 @@ public struct ContentView: View {
         guard let next = monitor.nextRunAt else { return "manual any time" }
         let m = max(0, Int((next.timeIntervalSince(now) / 60).rounded()))
         return "next in ~\(m) min (at \(Formatting.time(next))) · manual any time"
+    }
+
+    private func recoveryNotice(_ r: AccountStore.Recovery) -> some View {
+        let result = r.kept == 0 ? "No accounts could be recovered."
+            : "\(r.kept) recovered" + (r.lost > 0 ? ", \(r.lost) couldn't be read and must be added again." : ".")
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Your saved account list was damaged. \(result) The original is kept as \(r.copyName).")
+                .font(.callout).foregroundStyle(Palette.errFg)
+            HStack {
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([AccountStore.defaultDirectory.appendingPathComponent(r.copyName)])
+                }
+                Button("Dismiss") { monitor.clearRecoveryNotice() }
+            }
+            .controlSize(.small)
+        }
+        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.errBg, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var emptyState: some View {

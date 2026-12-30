@@ -5,8 +5,12 @@ import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let monitor = Monitor(store: AccountStore(directory: AccountStore.defaultDirectory),
-                          secrets: CachedSecretStore(base: KeychainSecretStore()), checker: XtreamClient())
+    let monitor: Monitor = {
+        let network = NetworkStatus()
+        return Monitor(store: AccountStore(directory: AccountStore.defaultDirectory),
+                       secrets: CachedSecretStore(base: KeychainSecretStore()), checker: XtreamClient(),
+                       networkIsUp: { network.isUp })
+    }()
     let ui = UIState()
     let updater = Updater()
     private var activity: NSObjectProtocol?
@@ -21,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.ui.tick(); self?.monitor.handleWake() }
         }
+        letQuitWorkOverDialogs()
         startClock()
         Appearance.apply(UserDefaults.standard.string(forKey: Appearance.key) ?? "system")
         updater.showWindow = { [weak self] in self?.showMainWindow() }
@@ -42,6 +47,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                      NSWindow.didDeminiaturizeNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.ui.tick() }
+            }
+        }
+    }
+
+    /// macOS ignores Quit (and logging out) while a form or dialog is attached to a window, unless it's told not to.
+    private func letQuitWorkOverDialogs() {
+        NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main) { _ in
+            // The sheet is attached just after this notification.
+            DispatchQueue.main.async {
+                for sheet in NSApp.windows.flatMap(\.sheets) { sheet.preventsApplicationTerminationWhenModal = false }
             }
         }
     }

@@ -28,6 +28,9 @@ public final class Monitor {
     public private(set) var nextRunAt: Date?
     public private(set) var importedLegacyCount: Int?
     public private(set) var saveError: String?
+    /// Set when a damaged account list was repaired at launch, until the user dismisses it.
+    public private(set) var recovery: AccountStore.Recovery?
+
     /// The saved accounts exist but couldn't be read. Nothing is saved until they can be.
     public private(set) var loadFailed = false
 
@@ -80,6 +83,11 @@ public final class Monitor {
     @ObservationIgnored private let checker: AccountChecker
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let networkIsUp: () -> Bool
+    /// How long a check waits for a password. Reads are instant unless macOS is showing a Keychain prompt.
+    @ObservationIgnored private let keychainWait: Duration
+    @ObservationIgnored private var passwordReads: [UUID: PasswordRead] = [:]
+    @ObservationIgnored private let keychainQueue = DispatchQueue(label: "com.ceadd.iptvmonitor.keychain", attributes: .concurrent)
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var oldPasswordsHandled = false
     /// How soon to try again when the Mac was offline.
@@ -87,7 +95,9 @@ public final class Monitor {
 
     public init(store: AccountStore, secrets: SecretStore, checker: AccountChecker,
                 defaults: UserDefaults = .standard,
-                now: @escaping () -> Date = Date.init) {
+                now: @escaping () -> Date = Date.init,
+                networkIsUp: @escaping () -> Bool = { false },
+                keychainWait: Duration = .seconds(20)) {
         self.store = store
         self.secrets = secrets
         self.checker = checker
@@ -95,6 +105,8 @@ public final class Monitor {
         let delay = defaults.object(forKey: Self.checkDelayKey) as? Int ?? Self.defaultCheckDelay
         self.storedCheckDelay = min(Self.checkDelayRange.upperBound, max(Self.checkDelayRange.lowerBound, delay))
         self.now = now
+        self.networkIsUp = networkIsUp
+        self.keychainWait = keychainWait
         let ua = defaults.string(forKey: Self.userAgentKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.storedUserAgent = ua.isEmpty ? AppInfo.userAgent : ua
         let saved = defaults.integer(forKey: Self.intervalKey)
@@ -123,7 +135,14 @@ public final class Monitor {
     }
 
     private func loadAccounts() {
-        do { accounts = try store.load() }
+        do {
+            let loaded = try store.loadRepairing()
+            accounts = loaded.accounts
+            if let r = loaded.recovery {
+                recovery = r
+                monitorLog.error("account list was damaged: kept \(r.kept), lost \(r.lost)")
+            }
+        }
         catch {
             loadFailed = true
             saveError = MonitorError.accountsUnreadable.errorDescription
@@ -139,6 +158,7 @@ public final class Monitor {
     }
 
     public func clearImportNotice() { importedLegacyCount = nil }
+    public func clearRecoveryNotice() { recovery = nil }
 
     public func isDue(at date: Date) -> Bool {
         guard !accounts.isEmpty, !isRefreshingAll, let next = nextRunAt else { return false }
@@ -183,12 +203,15 @@ public final class Monitor {
     /// has been read back from the Keychain, that copy isn't needed.
     private func removeOldPlainTextPasswords() async {
         guard !oldPasswordsHandled, !loadFailed, !accounts.isEmpty else { return }
-        let ids = accounts.map(\.id), secrets = self.secrets, directory = store.directory
-        oldPasswordsHandled = await Task.detached {
-            guard FileManager.default.fileExists(atPath: directory.appendingPathComponent(LegacyImporter.importedFileName).path) else { return true }
-            guard ids.allSatisfy({ secrets.password(for: $0)?.isEmpty == false }) else { return false }
-            return (try? LegacyImporter.removePasswords(directory: directory)) != nil
-        }.value
+        let directory = store.directory
+        guard FileManager.default.fileExists(atPath: directory.appendingPathComponent(LegacyImporter.importedFileName).path) else {
+            oldPasswordsHandled = true
+            return
+        }
+        for id in accounts.map(\.id) {
+            guard case .value(let password?) = await readPassword(id), !password.isEmpty else { return }
+        }
+        oldPasswordsHandled = await Task.detached { (try? LegacyImporter.removePasswords(directory: directory)) != nil }.value
     }
 
     /// Returns the outcome that was applied, or nil if none was.
@@ -202,15 +225,21 @@ public final class Monitor {
         let (url, user) = (acct.url, acct.username)
         let agent = acct.userAgent ?? userAgent
 
-        // Off the main thread: a Keychain access prompt must never freeze the window.
-        let secrets = self.secrets
-        guard let password = await Task.detached(operation: { secrets.password(for: id) }).value else {
-            monitorLog.error("check \(tag, privacy: .public): no password in Keychain")
-            mutate(id) { $0.apply(.failure(.missingPassword), now: now(), interval: intervalSeconds) }
-            return .failure(.missingPassword)
+        let password: String
+        switch await readPassword(id) {
+        case .value(let p?):
+            password = p
+        case .value(nil):
+            return passwordMissing(id)
+        case .waiting:
+            monitorLog.notice("check \(tag, privacy: .public): waiting for a Keychain prompt")
+            mutate(id) { $0.apply(.failure(.waitingForKeychain), now: now(), interval: intervalSeconds) }
+            return .failure(.waitingForKeychain)
         }
         monitorLog.notice("check \(tag, privacy: .public): request")
-        let outcome = await checker.check(url: url, username: user, password: password, userAgent: agent)
+        var outcome = await checker.check(url: url, username: user, password: password, userAgent: agent)
+        // macOS can answer "not connected" for a single address, e.g. one on the local network without permission.
+        if outcome == .failure(.offline), networkIsUp() { outcome = .failure(.unreachable) }
         monitorLog.notice("check \(tag, privacy: .public): \(String(describing: outcome).prefix(80), privacy: .public)")
         // Discard results for accounts that were removed or edited while the check ran.
         guard let current = accounts.first(where: { $0.id == id }) else { return nil }
@@ -223,6 +252,68 @@ public final class Monitor {
         }
         mutate(id) { $0.apply(outcome, now: now(), interval: intervalSeconds) }
         return outcome
+    }
+
+    @discardableResult
+    private func passwordMissing(_ id: UUID) -> CheckOutcome {
+        monitorLog.error("check \(id.uuidString.prefix(8), privacy: .public): no password in Keychain")
+        mutate(id) { $0.apply(.failure(.missingPassword), now: now(), interval: intervalSeconds) }
+        return .failure(.missingPassword)
+    }
+
+    // MARK: Reading passwords
+
+    private enum PasswordAnswer { case value(String?), waiting }
+
+    /// One Keychain read in progress, shared by everyone who needs that password so macOS asks only once.
+    @MainActor private final class PasswordRead {
+        /// A check gave up waiting for this one; the account is checked as soon as the answer comes.
+        var checkWhenDone = false
+        var waiters: [UUID: CheckedContinuation<PasswordAnswer, Never>] = [:]
+    }
+
+    /// Reads off the main thread, and gives up waiting (nil limit = never) while macOS shows a prompt:
+    /// one that nobody answers must not freeze the window or hold up the other accounts.
+    private func readPassword(_ id: UUID, waitAtMost limit: Duration?) async -> PasswordAnswer {
+        let read = passwordReads[id] ?? startReading(id)
+        let ticket = UUID()
+        return await withCheckedContinuation { c in
+            read.waiters[ticket] = c
+            guard let limit else { return }
+            Task {
+                try? await Task.sleep(for: limit)
+                guard let waiter = read.waiters.removeValue(forKey: ticket) else { return }
+                read.checkWhenDone = true
+                waiter.resume(returning: .waiting)
+            }
+        }
+    }
+
+    private func readPassword(_ id: UUID) async -> PasswordAnswer {
+        // Once one prompt has gone unanswered nobody is likely to be there, so don't wait long for the rest.
+        let nobodyThere = passwordReads.values.contains { $0.checkWhenDone }
+        return await readPassword(id, waitAtMost: nobodyThere ? min(keychainWait, .seconds(1)) : keychainWait)
+    }
+
+    private func startReading(_ id: UUID) -> PasswordRead {
+        let read = PasswordRead(), secrets = self.secrets
+        passwordReads[id] = read
+        keychainQueue.async {
+            let password = secrets.password(for: id)
+            Task { @MainActor in self.finishReading(id, read, password) }
+        }
+        return read
+    }
+
+    private func finishReading(_ id: UUID, _ read: PasswordRead, _ password: String?) {
+        let current = passwordReads[id] === read
+        if current { passwordReads[id] = nil }
+        let waiters = read.waiters.values
+        read.waiters = [:]
+        for w in waiters { w.resume(returning: .value(password)) }
+        guard current, read.checkWhenDone else { return }
+        // Not read again after a "Deny": that would only bring up another prompt.
+        if password == nil { passwordMissing(id) } else { Task { await checkOne(id) } }
     }
 
     // MARK: Editing
@@ -248,6 +339,7 @@ public final class Monitor {
         if let password {
             let secrets = self.secrets
             try await Task.detached { try secrets.setPassword(password, for: id) }.value
+            passwordReads[id] = nil   // a read still waiting on a prompt is about the old password
         }
         guard let a = accounts.first(where: { $0.id == id }) else {   // removed while the Keychain was busy
             secrets.deletePassword(for: id)
@@ -269,14 +361,14 @@ public final class Monitor {
     public func remove(_ id: UUID) {
         accounts.removeAll { $0.id == id }
         secrets.deletePassword(for: id)
+        passwordReads[id] = nil
         if accounts.isEmpty { nextRunAt = nil }
         persist()
     }
 
-    /// Reads off the main thread, so a Keychain prompt can't freeze the window.
     public func password(for id: UUID) async -> String? {
-        let secrets = self.secrets
-        return await Task.detached { secrets.password(for: id) }.value
+        guard case .value(let password) = await readPassword(id, waitAtMost: nil) else { return nil }
+        return password
     }
 
     // MARK: Helpers

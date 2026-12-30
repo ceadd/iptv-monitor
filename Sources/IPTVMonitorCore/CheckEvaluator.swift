@@ -14,9 +14,9 @@ public extension Account {
     static let maxSessions = 10
 
     mutating func apply(_ outcome: CheckOutcome, now: Date, interval: TimeInterval) {
-        if outcome == .failure(.offline) {
+        if case .failure(let err) = outcome, err == .offline || err == .waitingForKeychain {
             // Says nothing about the account: keep its state (and "last checked" time) and just mention it.
-            if failureStreak == 0 && !loginRejected { lastError = CheckError.offline.message }
+            if failureStreak == 0 && !loginRejected { lastError = err.message }
             return
         }
         lastAttemptAt = now
